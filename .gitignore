@@ -12,3 +12,5 @@ id_*
 .idea/
 backups/
 *.log
+
+!**/.env.example

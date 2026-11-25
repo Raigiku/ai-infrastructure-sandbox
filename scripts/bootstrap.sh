@@ -38,6 +38,23 @@ docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" config --quiet \
     || fail "Workspace Compose configuration is invalid"
 ok "Workspace Compose configuration valid"
 
+CCR_COMPOSE_FILE="$ROOT_DIR/ccr/compose.yaml"
+CCR_ENV_FILE="$ROOT_DIR/ccr/.env"
+CCR_ENV_TEMPLATE="$ROOT_DIR/ccr/.env.example"
+
+[[ -f "$CCR_COMPOSE_FILE" ]] || fail "Missing CCR Compose file"
+
+if [[ -f "$CCR_ENV_FILE" ]]; then
+    CCR_CHECK_ENV="$CCR_ENV_FILE"
+else
+    CCR_CHECK_ENV="$CCR_ENV_TEMPLATE"
+    warn "CCR local .env not created yet; validating against the example"
+fi
+
+docker compose --env-file "$CCR_CHECK_ENV" -f "$CCR_COMPOSE_FILE" config --quiet \
+    || fail "CCR Compose configuration is invalid"
+ok "CCR Compose configuration valid"
+
 [[ -d "$CCR_DIR/.git" ]] \
     && ok "CCR source repository present" \
     || warn "CCR source repository missing; it will need to be cloned"
