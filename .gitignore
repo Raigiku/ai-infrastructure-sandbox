@@ -1,0 +1,14 @@
+/claude-code-router/
+.env
+.env.*
+!.env.example
+authorized_keys
+*.pem
+*.key
+id_*
+*.pub
+.DS_Store
+.vscode/
+.idea/
+backups/
+*.log

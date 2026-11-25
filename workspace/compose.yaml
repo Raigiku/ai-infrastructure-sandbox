@@ -1,0 +1,35 @@
+services:
+  workspace:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: claude-local:ubuntu
+    container_name: claude-workspace
+    hostname: claude-workspace
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:${WORKSPACE_SSH_PORT:-2222}:22"
+
+    volumes:
+      - "${AI_WORKSPACE_DIR}:/workspace"
+      - claude_agent_data:/home/agent/.claude
+
+    secrets:
+      - authorized_keys
+
+    networks:
+      - ccr
+
+secrets:
+  authorized_keys:
+    file: "${SSH_AUTHORIZED_KEYS_FILE}"
+
+volumes:
+  claude_agent_data:
+    external: true
+
+networks:
+  ccr:
+    external: true
+    name: claude-code-router_default
