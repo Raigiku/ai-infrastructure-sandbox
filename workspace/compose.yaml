@@ -27,7 +27,7 @@ secrets:
 
 volumes:
   claude_agent_data:
-    external: true
+    name: claude_agent_data
 
 networks:
   ccr:
