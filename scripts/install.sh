@@ -46,6 +46,8 @@ fi
 
 # Machine-specific environment: generate on first run, preserve afterwards
 if [[ ! -f "$ENV_FILE" ]]; then
+    t3_browser="${WORKSPACE_T3_BROWSER:-0}"
+    [[ "$t3_browser" == 0 || "$t3_browser" == 1 ]] || fail "Set WORKSPACE_T3_BROWSER to 0 or 1."
     info "Generating a new .env with defaults..."
     cat > "$ENV_FILE" <<ENV
 AI_WORKSPACE_DIR=$HOME/Documents/ai-workspace
@@ -53,6 +55,7 @@ SSH_KEY_PATH=$HOME/.ssh/ai_workspace
 WORKSPACE_SSH_PORT=2222
 WORKSPACE_CONTAINER_NAME=ai-workspace
 WORKSPACE_VOLUME_NAME=ai_workspace_home
+WORKSPACE_T3_BROWSER=$t3_browser
 AGENT_USER=agent
 NODE_MAJOR_VERSION=22
 ENV
@@ -75,6 +78,11 @@ set +a
 : "${WORKSPACE_CONTAINER_NAME:?Set WORKSPACE_CONTAINER_NAME in .env}"
 : "${WORKSPACE_VOLUME_NAME:?Set WORKSPACE_VOLUME_NAME in .env}"
 : "${AGENT_USER:?Set AGENT_USER in .env}"
+
+case "${WORKSPACE_T3_BROWSER:-0}" in
+    0|1) ;;
+    *) fail "Set WORKSPACE_T3_BROWSER to 0 or 1 in .env." ;;
+esac
 
 # Never replace existing resources
 if docker ps -a --format '{{.Names}}' | grep -qx "$WORKSPACE_CONTAINER_NAME"; then
@@ -132,13 +140,9 @@ ok "SSH key ready: $SSH_KEY_PATH"
 mkdir -p "$AI_WORKSPACE_DIR"
 ok "Workspace directory ready: $AI_WORKSPACE_DIR"
 
-# Deploy the clean workspace container. Machine configuration reaches compose
-# through the exported environment (sourced from .env above) rather than
-# --env-file, which not every Docker/Compose version accepts.
+# Use the same Compose configuration as subsequent workspace rebuilds.
 info "Building and starting the workspace container..."
-docker compose \
-    -f "$ROOT_DIR/workspace/compose.yaml" \
-    up -d --build
+"$ROOT_DIR/scripts/compose.sh" up -d --build
 ok "Workspace container started"
 
 echo

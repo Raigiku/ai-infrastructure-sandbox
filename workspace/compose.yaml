@@ -5,6 +5,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: base
       args:
         AGENT_USER: ${AGENT_USER:-agent}
     image: ai-workspace:ubuntu

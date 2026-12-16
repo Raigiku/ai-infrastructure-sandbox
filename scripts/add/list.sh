@@ -46,6 +46,30 @@ else
     echo "  opencode:   NOT installed  -> scripts/add/opencode.sh"
 fi
 
+if have_agent cloakbrowser; then
+    echo "  cloakbrowser CLI: installed (scripts/add/cloakbrowser.sh)"
+else
+    echo "  cloakbrowser CLI: NOT installed  -> scripts/add/cloakbrowser.sh"
+fi
+
+if have_agent playwright; then
+    echo "  playwright: installed (scripts/add/playwright.sh)"
+else
+    echo "  playwright: NOT installed  -> scripts/add/playwright.sh"
+fi
+
+if have_agent camoucat; then
+    echo "  camoucat:   installed (scripts/add/camoucat.sh)"
+else
+    echo "  camoucat:   NOT installed  -> scripts/add/camoucat.sh"
+fi
+
+if have_agent patchright; then
+    echo "  patchright: installed (scripts/add/patchright.sh)"
+else
+    echo "  patchright: NOT installed  -> scripts/add/patchright.sh"
+fi
+
 if have_root ollama; then
     echo "  ollama:     installed (scripts/add/ollama.sh)"
 else

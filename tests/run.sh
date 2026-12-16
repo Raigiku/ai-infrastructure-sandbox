@@ -49,6 +49,9 @@ make_shims() { # creates standard shims in $SHIMS; npm creates what it installs
 #!/bin/sh
 echo "[shim npm] $*"
 case "$*" in
+  list*playwright-core@1.65*)
+    test -f "$HOME/.npm-global/lib/node_modules/playwright-core/package.json"
+    exit $? ;;
   *claude-code-router*)
     mkdir -p "$HOME/.npm-global/bin"
     printf '#!/bin/sh\necho fake-ccr\n' > "$HOME/.npm-global/bin/ccr"
@@ -57,6 +60,27 @@ case "$*" in
     mkdir -p "$HOME/.npm-global/bin"
     printf '#!/bin/sh\necho fake-codex\n' > "$HOME/.npm-global/bin/codex"
     chmod +x "$HOME/.npm-global/bin/codex" ;;
+  *cloakbrowser@latest*)
+    mkdir -p "$HOME/.npm-global/bin"
+    printf '#!/bin/sh\necho "[shim cloakbrowser] $*"\nexit "${STUB_CLOAKBROWSER_FAIL:-0}"\n' > "$HOME/.npm-global/bin/cloakbrowser"
+    chmod +x "$HOME/.npm-global/bin/cloakbrowser"
+    case " $* " in
+      *" playwright-core@1.65 "*)
+        mkdir -p "$HOME/.npm-global/lib/node_modules/playwright-core"
+        printf '{"name":"playwright-core","version":"1.65.0"}\n' > "$HOME/.npm-global/lib/node_modules/playwright-core/package.json" ;;
+    esac ;;
+  *playwright@latest*)
+    mkdir -p "$HOME/.npm-global/bin"
+    printf '#!/bin/sh\necho "[shim playwright] $*"\n' > "$HOME/.npm-global/bin/playwright"
+    chmod +x "$HOME/.npm-global/bin/playwright" ;;
+  *camoucat@latest*)
+    mkdir -p "$HOME/.local/share/camoucat/node_modules/.bin"
+    printf '#!/bin/sh\necho "[shim camoucat] $*"\n' > "$HOME/.local/share/camoucat/node_modules/.bin/camoucat"
+    chmod +x "$HOME/.local/share/camoucat/node_modules/.bin/camoucat" ;;
+  *patchright@latest*)
+    mkdir -p "$HOME/.npm-global/bin"
+    printf '#!/bin/sh\necho "[shim patchright] $*"\n' > "$HOME/.npm-global/bin/patchright"
+    chmod +x "$HOME/.npm-global/bin/patchright" ;;
   *pnpm*)
     mkdir -p "$HOME/.npm-global/bin"
     printf '#!/bin/sh\necho fake-pnpm\n' > "$HOME/.npm-global/bin/pnpm"
@@ -140,7 +164,7 @@ cmd=()
 j=0
 while [[ \$j -lt \${#rest[@]} ]]; do
   case "\${rest[\$j]}" in
-    -i|-t) j=\$((j+1)); continue ;;
+    -i|-t|-it) j=\$((j+1)); continue ;;
     -u|-e) j=\$((j+2)); continue ;;
     ai-workspace) j=\$((j+1)); continue ;;
     *) cmd+=("\${rest[\$j]}"); j=\$((j+1)); continue ;;
@@ -173,9 +197,9 @@ ENV
 section "syntax"
 ########################################################################
 SYNTAX_OK=true
-for f in "$ROOT_DIR"/scripts/install.sh "$ROOT_DIR"/scripts/update.sh \
+for f in "$ROOT_DIR"/scripts/install.sh "$ROOT_DIR"/scripts/compose.sh "$ROOT_DIR"/scripts/update.sh \
          "$ROOT_DIR"/scripts/preview.sh "$ROOT_DIR"/scripts/add/*.sh \
-         "$ROOT_DIR"/workspace/entrypoint.sh; do
+         "$ROOT_DIR"/workspace/*.sh; do
     if bash -n "$f"; then echo "  OK    ${f#$ROOT_DIR/}"; else failed "syntax ${f#$ROOT_DIR/}"; SYNTAX_OK=false; fi
 done
 [[ "$SYNTAX_OK" == true ]] && pass "all scripts parse"
@@ -209,6 +233,11 @@ OUT="$(with_stub "bash '$REPO/scripts/install.sh'" 2>&1)" && RC=0 || RC=$?
 expect_in "fresh install completes" "Installation complete" "$OUT"
 expect_in "compose invoked" "[stub compose] -f" "$OUT"
 expect_in "compose builds and starts" "up -d --build" "$OUT"
+if grep -q 'compose.t3-browser.yaml' <<<"$OUT"; then
+    failed "default install used the T3 browser profile"
+else
+    pass "default install uses Docker's standard profile"
+fi
 if grep -q -- "--env-file" <<<"$OUT"; then failed "--env-file passed to compose"; else pass "no --env-file flag"; fi
 expect_file ".env generated" "$REPO/.env"
 grep -q "^SSH_KEY_PATH=$WORK/home-install-user/.ssh/ai_workspace$" "$REPO/.env" \
@@ -249,6 +278,26 @@ echo "-- compose v2 missing -> clear failure --"
 OUT="$(with_stub "STUB_NO_COMPOSE=1 bash '$REPO/scripts/install.sh'" 2>&1)" || true
 expect_in "compose-missing guard" "docker compose (v2) is not available" "$OUT"
 expect_in "mentions v1 cannot run this" "v1 docker-compose cannot run this configuration" "$OUT"
+
+########################################################################
+section "persisted T3 browser setup"
+########################################################################
+copy_repo t3-browser-setup
+OUT="$(with_stub "WORKSPACE_T3_BROWSER=1 bash '$REPO/scripts/install.sh'" 2>&1)" || true
+expect_in "fresh T3 browser setup uses the Compose override" "compose.t3-browser.yaml up -d --build" "$OUT"
+grep -qx 'WORKSPACE_T3_BROWSER=1' "$REPO/.env" \
+    && pass "fresh install saves the T3 browser setting" \
+    || failed "fresh install did not save the T3 browser setting"
+
+OUT="$(with_stub "bash '$REPO/scripts/compose.sh' up -d --build" 2>&1)" || true
+expect_in "rebuild uses the saved T3 browser setting" "compose.t3-browser.yaml up -d --build" "$OUT"
+
+printf '\nWORKSPACE_T3_BROWSER=invalid\n' >> "$REPO/.env"
+if OUT="$(with_stub "bash '$REPO/scripts/compose.sh' config --quiet" 2>&1)"; then
+    failed "invalid T3 browser setting is rejected"
+else
+    expect_in "invalid T3 browser setting is rejected" "Set WORKSPACE_T3_BROWSER to 0 or 1" "$OUT"
+fi
 
 ########################################################################
 section "_lib.sh helpers"
@@ -357,6 +406,146 @@ expect_in "ollama verified" "Ollama installed" "$OUT"
 
 OUT="$(with_stub "bash '$REPO/scripts/add/ollama.sh'" 2>&1)" || true
 expect_in "ollama re-run skips" "Ollama already installed" "$OUT"
+
+########################################################################
+section "add/t3-browser.sh"
+########################################################################
+copy_repo t3-browser
+make_home t3-browser
+make_shims
+make_stub_docker t3-browser "$AGENT_HOME" "$SHIMS"
+cat > "$SHIMS/dpkg-query" <<'SHIM'
+#!/bin/sh
+echo installed
+# apt leaves already-installed packages in place even when others are missing.
+test -f "$STUB_SHIMS/t3-browser-packages"
+SHIM
+cat > "$SHIMS/apt-get" <<'SHIM'
+#!/bin/sh
+echo "[shim apt-get] $*"
+if [ "$1" = install ]; then
+    test "${STUB_T3_APT_FAIL:-0}" = 0 || exit 1
+    touch "$STUB_SHIMS/t3-browser-packages"
+fi
+SHIM
+cat > "$SHIMS/fc-match" <<'SHIM'
+#!/bin/sh
+test "${STUB_T3_FONT_FAIL:-0}" = 0 || exit 1
+printf '%s' "$STUB_SHIMS/t3-browser-packages"
+SHIM
+chmod +x "$SHIMS/dpkg-query" "$SHIMS/apt-get" "$SHIMS/fc-match"
+
+if OUT="$(with_stub "STUB_T3_APT_FAIL=1 bash '$REPO/scripts/add/t3-browser.sh'" 2>&1)"; then
+    failed "T3 apt failure is propagated"
+else
+    pass "T3 apt failure is propagated"
+fi
+
+OUT="$(with_stub "bash '$REPO/scripts/add/t3-browser.sh'" 2>&1)" || true
+expect_in "T3 installs Ubuntu 24.04 browser libraries" "libasound2t64" "$OUT"
+expect_in "T3 installs system fonts" "fontconfig fonts-liberation" "$OUT"
+expect_in "T3 verifies the agent can find a font" "T3 browser dependencies ready" "$OUT"
+
+OUT="$(with_stub "STUB_T3_FONT_FAIL=1 bash '$REPO/scripts/add/t3-browser.sh'" 2>&1)" || true
+expect_in "T3 skips apt on re-run" "T3 browser packages already installed" "$OUT"
+expect_in "T3 reports font verification failure" "could not find a readable system font" "$OUT"
+
+########################################################################
+section "add/cloakbrowser.sh"
+########################################################################
+copy_repo cloakbrowser
+make_home cloakbrowser
+make_shims
+make_stub_docker cloakbrowser "$AGENT_HOME" "$SHIMS"
+cat > "$SHIMS/dpkg-query" <<'SHIM'
+#!/bin/sh
+echo installed
+test -f "$STUB_SHIMS/cloakbrowser-libs"
+SHIM
+cat > "$SHIMS/apt-get" <<'SHIM'
+#!/bin/sh
+echo "[shim apt-get] $*"
+if [ "$1" = install ]; then
+    touch "$STUB_SHIMS/cloakbrowser-libs"
+fi
+SHIM
+chmod +x "$SHIMS/dpkg-query" "$SHIMS/apt-get"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/cloakbrowser.sh'" 2>&1)" || true
+expect_in "CloakBrowser installs full Chromium libraries" "libcairo2 libcups2t64" "$OUT"
+expect_in "CloakBrowser installs its compatible Playwright Core" "[shim npm] install -g cloakbrowser@latest playwright-core@1.65" "$OUT"
+expect_in "CloakBrowser downloads Chromium with the vendor CLI" "[shim cloakbrowser] install" "$OUT"
+expect_in "CloakBrowser setup completes" "CloakBrowser, Playwright Core, and Chromium are installed" "$OUT"
+
+rm -f "$AGENT_HOME/.npm-global/lib/node_modules/playwright-core/package.json"
+OUT="$(with_stub "bash '$REPO/scripts/add/cloakbrowser.sh'" 2>&1)" || true
+expect_in "an existing CloakBrowser CLI gains missing Playwright Core on re-run" "Installing CloakBrowser with Playwright Core" "$OUT"
+
+if OUT="$(with_stub "STUB_CLOAKBROWSER_FAIL=1 bash '$REPO/scripts/add/cloakbrowser.sh'" 2>&1)"; then
+    failed "CloakBrowser download failure is propagated"
+else
+    pass "CloakBrowser download failure is propagated"
+fi
+expect_in "CloakBrowser skips apt on re-run" "Chromium libraries and fonts already installed" "$OUT"
+expect_in "CloakBrowser skips existing modules on re-run" "CloakBrowser CLI and Playwright Core already installed" "$OUT"
+
+OUT="$(with_stub "bash '$REPO/scripts/update.sh' cloakbrowser" 2>&1)" || true
+expect_in "CloakBrowser updates alongside Playwright Core" "CloakBrowser and Playwright Core updated" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/add/list.sh'" 2>&1)" || true
+expect_in "list shows the CloakBrowser CLI" "cloakbrowser CLI: installed" "$OUT"
+
+########################################################################
+section "add/playwright.sh"
+########################################################################
+make_home playwright
+make_stub_docker playwright "$AGENT_HOME" "$SHIMS"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/playwright.sh'" 2>&1)" || true
+expect_in "standalone Playwright uses its official npm package" "[shim npm] install -g playwright@latest" "$OUT"
+expect_in "standalone Playwright downloads its own Chromium" "[shim playwright] install chromium" "$OUT"
+expect_in "standalone Playwright setup completes" "Playwright and Chromium are installed" "$OUT"
+[[ ! -e "$AGENT_HOME/.npm-global/bin/cloakbrowser" ]] \
+    && pass "standalone Playwright works without CloakBrowser" \
+    || failed "standalone Playwright installed CloakBrowser"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/playwright.sh'" 2>&1)" || true
+expect_in "standalone Playwright skips existing CLI on re-run" "Playwright already installed" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/update.sh' playwright" 2>&1)" || true
+expect_in "Playwright update downloads the matching Chromium" "[shim playwright] install chromium" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/add/list.sh'" 2>&1)" || true
+expect_in "list shows standalone Playwright" "playwright: installed" "$OUT"
+
+########################################################################
+section "add/camoucat.sh and add/patchright.sh"
+########################################################################
+make_home browser-addons
+make_stub_docker browser-addons "$AGENT_HOME" "$SHIMS"
+rm -f "$SHIMS/cloakbrowser-libs"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/camoucat.sh'" 2>&1)" || true
+expect_in "Camoucat installs Firefox system libraries" "libgtk-3-0t64" "$OUT"
+expect_in "Camoucat uses a private npm prefix" "[shim npm] install camoucat@latest --prefix $AGENT_HOME/.local/share/camoucat" "$OUT"
+expect_in "Camoucat downloads its Firefox build" "[shim camoucat] fetch" "$OUT"
+expect_in "Camoucat setup completes after CLI verification" "Camoucat and its Firefox build are installed" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/add/camoucat.sh'" 2>&1)" || true
+expect_in "Camoucat skips existing CLI on re-run" "Camoucat already installed" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/update.sh' camoucat" 2>&1)" || true
+expect_in "Camoucat update fetches the matching Firefox build" "Camoucat and its Firefox build updated" "$OUT"
+
+rm -f "$SHIMS/cloakbrowser-libs"
+OUT="$(with_stub "bash '$REPO/scripts/add/patchright.sh'" 2>&1)" || true
+expect_in "Patchright installs Chromium system libraries" "libcairo2 libcups2t64" "$OUT"
+expect_in "Patchright uses the official npm package" "[shim npm] install -g patchright@latest" "$OUT"
+expect_in "Patchright downloads Chromium" "[shim patchright] install chromium" "$OUT"
+expect_in "Patchright setup completes after CLI verification" "Patchright and Chromium are installed" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/add/patchright.sh'" 2>&1)" || true
+expect_in "Patchright skips existing CLI on re-run" "Patchright already installed" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/update.sh' patchright" 2>&1)" || true
+expect_in "Patchright update fetches the matching Chromium build" "Patchright and Chromium updated" "$OUT"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/list.sh'" 2>&1)" || true
+expect_in "list shows Camoucat" "camoucat:   installed" "$OUT"
+expect_in "list shows Patchright" "patchright: installed" "$OUT"
 
 ########################################################################
 section "add/claude.sh + opencode.sh skip paths"
@@ -524,7 +713,7 @@ section "download sources (safety allowlist)"
 # Every URL an add-on script downloads from must be the vendor's official
 # channel. New sources are added here deliberately, with justification.
 ALLOWED_DOMAINS="deb.nodesource.com claude.ai opencode.ai ollama.com"
-ALLOWED_NPM="pnpm @openai/ @musistudio/"
+ALLOWED_NPM="pnpm cloakbrowser playwright camoucat patchright @openai/ @musistudio/"
 
 BAD_URLS=0
 while IFS= read -r url; do
@@ -560,19 +749,21 @@ else
     pass "all curl invocations use -fsSL"
 fi
 
-# Every npm global install must be an allowlisted vendor scope.
+# npm install commands must name an allowlisted package or vendor scope.
 BAD_NPM=0
 while IFS= read -r spec; do
     found=false
     for p in $ALLOWED_NPM; do
-        [[ "$spec" == "$p"* ]] && found=true
+        if [[ "$spec" == "$p" || "$spec" == "$p"@* || ( "$p" == */ && "$spec" == "$p"* ) ]]; then
+            found=true
+        fi
     done
     if [[ "$found" != true ]]; then
         echo "  OFF-LIST NPM PACKAGE: $spec"
         BAD_NPM=$((BAD_NPM+1))
     fi
-done < <(grep -rhoE 'npm install -g [^ ]+' "$ROOT_DIR"/scripts --include='*.sh' | sed 's/npm install -g //' | sort -u)
-[[ "$BAD_NPM" -eq 0 ]] && pass "all npm packages from official vendor scopes" || failed "off-allowlist npm package"
+done < <(grep -rhoE 'npm install (-g )?[^ ]+' "$ROOT_DIR"/scripts --include='*.sh' | sed -E 's/npm install (-g )?//' | sort -u)
+[[ "$BAD_NPM" -eq 0 ]] && pass "all npm packages and vendor scopes are allowlisted" || failed "off-allowlist npm package"
 
 ########################################################################
 section "preview.sh usage guard"

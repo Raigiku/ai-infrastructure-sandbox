@@ -1,0 +1,7 @@
+services:
+  workspace:
+    build:
+      target: t3-browser
+    image: ai-workspace:t3-browser
+    security_opt:
+      - seccomp=seccomp/chromium.json

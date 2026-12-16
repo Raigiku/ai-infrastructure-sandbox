@@ -1,4 +1,4 @@
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS base
 
 # The clean base: Ubuntu + sshd + git/curl only. Everything else is an
 # add-on script (scripts/add/*.sh) applied to the running container.
@@ -30,3 +30,12 @@ RUN chmod +x /usr/local/bin/workspace-entrypoint
 EXPOSE 22
 
 ENTRYPOINT ["/usr/local/bin/workspace-entrypoint"]
+
+FROM base AS t3-browser
+
+COPY install-t3-browser-deps.sh /tmp/install-t3-browser-deps.sh
+RUN bash /tmp/install-t3-browser-deps.sh \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /tmp/install-t3-browser-deps.sh
+
+FROM base AS workspace

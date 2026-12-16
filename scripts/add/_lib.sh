@@ -31,7 +31,7 @@ require_container_running() {
     local state
     state="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null || true)"
     if [[ "$state" != "true" ]]; then
-        fail "Container $CONTAINER_NAME is not running. Start it with scripts/install.sh, or: set -a; source $ENV_FILE; set +a; docker compose -f $ROOT_DIR/workspace/compose.yaml up -d"
+        fail "Container $CONTAINER_NAME is not running. Use scripts/install.sh for a fresh setup or scripts/compose.sh up -d for an existing workspace."
     fi
 }
 
@@ -81,6 +81,83 @@ Expected it on the agent PATH. Inside the container check:
 
 verify_root_tool() {
     have_root "$1" || fail "$1 was installed but is not reachable as root. Check: docker exec -u 0 $CONTAINER_NAME command -v $1"
+}
+
+ensure_browser_packages() {
+    run_root "$@" <<'EOF'
+set -euo pipefail
+browser="$1"
+shift
+
+if status="$(dpkg-query -W -f='${db:Status-Status}\n' "$@" 2>/dev/null)" &&
+    ! grep -qvx installed <<< "$status"; then
+    echo "[INFO] $browser libraries and fonts already installed"
+else
+    echo "[INFO] Installing $browser libraries and fonts..."
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends "$@"
+fi
+EOF
+}
+
+# Ubuntu 24.04 libraries for the Playwright browser engines.
+ensure_chromium_dependencies() {
+    ensure_browser_packages Chromium \
+        libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+        libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 \
+        libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 \
+        libxfixes3 libxkbcommon0 libxrandr2 fontconfig fonts-liberation
+}
+
+ensure_firefox_dependencies() {
+    ensure_browser_packages Firefox \
+        libasound2t64 libatk1.0-0t64 libavcodec60 libcairo-gobject2 libcairo2 \
+        libdbus-1-3 libfontconfig1 libfreetype6 libgdk-pixbuf-2.0-0 libglib2.0-0t64 \
+        libgtk-3-0t64 libnspr4 libnss3 libpango-1.0-0 libpangocairo-1.0-0 \
+        libx11-6 libx11-xcb1 libxcb-shm0 libxcb1 libxcomposite1 libxcursor1 \
+        libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 \
+        fontconfig fonts-liberation
+}
+
+# Camoucat's Playwright peer range differs from CloakBrowser's. npm resolves it
+# in a dedicated directory inside the agent home, independently of npm globals.
+install_camoucat_package() {
+    run_agent <<'EOF'
+set -euo pipefail
+prefix="$HOME/.local/share/camoucat"
+launcher="$HOME/.local/bin/camoucat"
+target="$prefix/node_modules/.bin/camoucat"
+
+if [[ -e "$launcher" || -L "$launcher" ]]; then
+    if [[ ! -L "$launcher" || "$(readlink "$launcher")" != "$target" ]]; then
+        echo "[FAIL] A different Camoucat launcher already exists at $launcher" >&2
+        exit 1
+    fi
+fi
+
+mkdir -p "$prefix" "$HOME/.local/bin"
+npm install camoucat@latest --prefix "$prefix" --engine-strict
+if [[ ! -L "$launcher" ]]; then
+    ln -s "$target" "$launcher"
+fi
+EOF
+}
+
+# Keep CloakBrowser's compatible Playwright Core line together on install and update.
+# CloakBrowser 0.8.1 accepts Playwright Core >=1.53 and <1.66.
+readonly CLOAKBROWSER_PLAYWRIGHT="playwright-core@1.65"
+
+have_cloakbrowser_playwright() {
+    run_agent "$CLOAKBROWSER_PLAYWRIGHT" <<'EOF' >/dev/null 2>&1
+npm list -g --prefix "$HOME/.npm-global" --depth=0 "$1"
+EOF
+}
+
+install_cloakbrowser_packages() {
+    run_agent "$CLOAKBROWSER_PLAYWRIGHT" <<'EOF'
+npm install -g cloakbrowser@latest "$1" --prefix "$HOME/.npm-global" --engine-strict
+EOF
 }
 
 # Append a PATH export line to the agent's .bashrc and .profile when missing.

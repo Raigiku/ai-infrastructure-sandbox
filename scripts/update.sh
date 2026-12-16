@@ -71,6 +71,50 @@ EOF
     ok "OpenCode updated"
 }
 
+update_cloakbrowser() {
+    have_agent cloakbrowser || { info "cloakbrowser not installed; skipping"; return 0; }
+    info "Updating CloakBrowser and its Playwright Core dependency..."
+    install_cloakbrowser_packages
+    verify_agent_tool cloakbrowser
+    have_cloakbrowser_playwright || fail "Could not find CloakBrowser's compatible Playwright Core package."
+    ok "CloakBrowser and Playwright Core updated"
+}
+
+update_playwright() {
+    have_agent playwright || { info "playwright not installed; skipping"; return 0; }
+    info "Updating Playwright and its Chromium build..."
+    run_agent <<'EOF'
+set -e
+npm install -g playwright@latest --prefix "$HOME/.npm-global" --engine-strict
+bash -lc 'playwright install chromium'
+EOF
+    verify_agent_tool playwright
+    ok "Playwright and Chromium updated"
+}
+
+update_camoucat() {
+    have_agent camoucat || { info "camoucat not installed; skipping"; return 0; }
+    info "Updating Camoucat and its Firefox build..."
+    install_camoucat_package
+    verify_agent_tool camoucat
+    run_agent <<'EOF'
+bash -lc 'camoucat fetch'
+EOF
+    ok "Camoucat and its Firefox build updated"
+}
+
+update_patchright() {
+    have_agent patchright || { info "patchright not installed; skipping"; return 0; }
+    info "Updating Patchright and its Chromium build..."
+    run_agent <<'EOF'
+set -e
+npm install -g patchright@latest --prefix "$HOME/.npm-global" --engine-strict
+bash -lc 'patchright install chromium'
+EOF
+    verify_agent_tool patchright
+    ok "Patchright and Chromium updated"
+}
+
 update_ccr() {
     have_agent ccr || { info "ccr not installed; skipping"; return 0; }
     info "Updating Claude Code Router (npm)..."
@@ -109,6 +153,10 @@ if [[ $# -eq 0 ]]; then
     update_claude
     update_codex
     update_opencode
+    update_cloakbrowser
+    update_playwright
+    update_camoucat
+    update_patchright
     update_ccr
     if have_root ollama; then
         info "ollama skipped (large download; opt in with: $0 ollama)"
@@ -116,14 +164,18 @@ if [[ $# -eq 0 ]]; then
 else
     for tool in "$@"; do
         case "$tool" in
-            node)     update_node ;;
-            pnpm)     update_pnpm ;;
-            claude)   update_claude ;;
-            codex)    update_codex ;;
-            opencode) update_opencode ;;
-            ccr)      update_ccr ;;
-            ollama)   update_ollama ;;
-            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode ccr ollama)" ;;
+            node)         update_node ;;
+            pnpm)         update_pnpm ;;
+            claude)       update_claude ;;
+            codex)        update_codex ;;
+            opencode)     update_opencode ;;
+            cloakbrowser) update_cloakbrowser ;;
+            playwright)   update_playwright ;;
+            camoucat)     update_camoucat ;;
+            patchright)   update_patchright ;;
+            ccr)          update_ccr ;;
+            ollama)       update_ollama ;;
+            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode cloakbrowser playwright camoucat patchright ccr ollama)" ;;
         esac
     done
 fi
