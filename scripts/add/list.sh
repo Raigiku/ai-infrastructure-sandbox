@@ -22,6 +22,12 @@ else
     echo "  pnpm:       NOT installed  -> scripts/add/basics.sh"
 fi
 
+if have_root tmux; then
+    echo "  dev basics: installed (tmux, ripgrep, jq, python3, build tools)"
+else
+    echo "  dev basics: NOT installed  -> scripts/add/basics.sh"
+fi
+
 if have_agent claude; then
     echo "  claude:     installed (scripts/add/claude.sh)"
 else

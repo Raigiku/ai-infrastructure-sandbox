@@ -38,7 +38,7 @@ it alive:
 
 ```bash
 ssh -i ~/.ssh/ai_workspace -p 2222 agent@localhost
-tmux            # optional but recommended: survives SSH disconnects
+tmux            # installed by scripts/add/basics.sh; survives SSH disconnects
 ccr serve
 ```
 

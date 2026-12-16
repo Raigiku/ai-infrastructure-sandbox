@@ -131,12 +131,12 @@ Each script is idempotent — safe to re-run any time — and installs into the
 script verifies its tool in a fresh login shell before reporting success.
 
 ```bash
-./scripts/add/basics.sh      # Node.js + pnpm
+./scripts/add/basics.sh      # Node + pnpm + dev basics (tmux, ripgrep, jq, python3, build tools, neovim)
 ./scripts/add/claude.sh      # Claude Code
 ./scripts/add/codex.sh       # OpenAI Codex CLI (needs basics.sh)
 ./scripts/add/opencode.sh    # OpenCode
 ./scripts/add/ccr.sh         # optional: CCR model-routing gateway (npm, in-container)
-./scripts/add/ollama.sh     # optional: Ollama local models (in-container, CPU-only)
+./scripts/add/ollama.sh      # optional: Ollama local models (in-container, CPU-only)
 ./scripts/add/list.sh        # see what is installed
 ```
 

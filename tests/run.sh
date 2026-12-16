@@ -67,7 +67,22 @@ SHIM
     chmod +x "$SHIMS/npm"
     printf '#!/bin/sh\necho fake-node\n' > "$SHIMS/node"; chmod +x "$SHIMS/node"
     printf '#!/bin/sh\necho "[shim curl] $*" >&2\n' > "$SHIMS/curl"; chmod +x "$SHIMS/curl"
-    printf '#!/bin/sh\necho "[shim apt-get] $*"\n' > "$SHIMS/apt-get"; chmod +x "$SHIMS/apt-get"
+    cat > "$SHIMS/apt-get" <<'SHIM'
+#!/bin/sh
+echo "[shim apt-get] $*"
+# emulate apt: installing a package makes its command available on the
+# fake PATH (STUB_SHIMS is exported by the stub docker)
+case "$*" in
+  *nodejs*)
+    printf '#!/bin/sh\necho fake-node\n' > "${STUB_SHIMS:?}/node"
+    chmod +x "${STUB_SHIMS:?}/node" ;;
+  *tmux*)
+    printf '#!/bin/sh\necho fake-tmux\n' > "${STUB_SHIMS:?}/tmux"
+    chmod +x "${STUB_SHIMS:?}/tmux" ;;
+esac
+exit 0
+SHIM
+    chmod +x "$SHIMS/apt-get"
     printf '#!/bin/sh\necho "[shim rm] $*"\n' > "$SHIMS/rm"; chmod +x "$SHIMS/rm"
     printf '#!/bin/sh\necho "[shim zstd] $*"; cat\n' > "$SHIMS/zstd"; chmod +x "$SHIMS/zstd"
     # tar "extracts" by creating the ollama binary on the fake PATH. The stub
@@ -251,6 +266,34 @@ OUT="$(with_stub "STUB_INSPECT=false ROOT_DIR='$WORK' bash -c 'set -euo pipefail
 source $ROOT_DIR/scripts/add/_lib.sh
 require_container_running'" 2>&1)" || true
 expect_in "require_container_running fails cleanly" "is not running" "$OUT"
+
+########################################################################
+section "add/basics.sh"
+########################################################################
+copy_repo basics
+make_home basics
+make_shims
+make_stub_docker basics "$AGENT_HOME" "$SHIMS"
+# start from a bare machine: no node, no tmux, no pnpm
+rm -f "$SHIMS/node" "$SHIMS/tmux"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/basics.sh'" 2>&1)" && RC=0 || RC=$?
+expect_in "dev basics pack installed" "install -y tmux build-essential ripgrep jq less python3 python3-pip python3-venv neovim" "$OUT"
+expect_in "pnpm installed via npm" "[shim npm] install -g pnpm@latest" "$OUT"
+expect_in "basics verify completes" "Basics ready" "$OUT"
+# The node install path cannot be exercised hermetically: test machines often
+# have a real node on /usr/bin that the stub's login shell would find. Cover
+# it at the source level instead (its shape equals the pack path, which is
+# tested behaviorally above).
+grep -q 'https://deb.nodesource.com/setup_${NODE_MAJOR_VERSION}.x' "$ROOT_DIR/scripts/add/basics.sh" \
+    && pass "node via nodesource (source)" || failed "node nodesource missing"
+grep -q 'apt-get install -y nodejs' "$ROOT_DIR/scripts/add/basics.sh" \
+    && pass "node installed via apt (source)" || failed "node apt missing"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/basics.sh'" 2>&1)" || true
+expect_in "node skip on re-run" "Node.js already installed" "$OUT"
+expect_in "pack skip on re-run" "Development basics already installed" "$OUT"
+expect_in "pnpm skip on re-run" "pnpm already installed" "$OUT"
 
 ########################################################################
 section "add/codex.sh"
