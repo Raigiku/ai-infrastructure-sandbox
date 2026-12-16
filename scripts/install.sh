@@ -28,9 +28,11 @@ docker info >/dev/null 2>&1 || fail "Docker engine is unavailable. Start it and 
 ok "Docker engine reachable"
 
 # Compose v2 must be available as a docker CLI subcommand. It is missing when a
-# non-bundled docker client (e.g. a Homebrew one) shadows OrbStack's.
+# non-bundled docker client (e.g. a Homebrew one) shadows OrbStack's. The
+# legacy v1 'docker-compose' cannot run this configuration (no secrets
+# support), so v2 is a hard requirement.
 if ! docker compose version >/dev/null 2>&1; then
-    fail "docker compose is not available in this docker CLI. If you use OrbStack, make sure OrbStack's docker comes first in PATH (check 'which -a docker'), or install the Compose plugin into ~/.docker/cli-plugins/docker-compose."
+    fail "docker compose (v2) is not available in this docker CLI; v2 is required (the legacy v1 docker-compose cannot run this configuration). If you use OrbStack, make sure OrbStack's docker comes first in PATH (check 'which -a docker'), or install the Compose plugin into ~/.docker/cli-plugins/docker-compose."
 fi
 ok "docker compose (v2) available"
 
@@ -85,6 +87,14 @@ fi
 
 if docker ps --format '{{.Ports}}' | grep -q ":${WORKSPACE_SSH_PORT}->"; then
     fail "Port ${WORKSPACE_SSH_PORT} is already used by a running container. Set a different WORKSPACE_SSH_PORT in .env."
+fi
+
+# Best-effort pre-flight for non-Docker listeners on the SSH port (uses
+# bash's /dev/tcp; failure to probe is treated as port-free and compose will
+# still catch a real bind conflict).
+if (exec 3<>"/dev/tcp/127.0.0.1/${WORKSPACE_SSH_PORT}") 2>/dev/null; then
+    exec 3>&- 3<&- || true
+    fail "Something is already listening on port ${WORKSPACE_SSH_PORT} (not necessarily Docker). Set a different WORKSPACE_SSH_PORT in .env."
 fi
 
 # Required project files

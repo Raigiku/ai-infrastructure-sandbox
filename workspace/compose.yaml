@@ -15,6 +15,11 @@ services:
     environment:
       AGENT_USER: ${AGENT_USER:-agent}
 
+    extra_hosts:
+      # Make host.docker.internal resolve on plain Linux Docker hosts
+      # (Docker Desktop and OrbStack already provide it).
+      - "host.docker.internal:host-gateway"
+
     ports:
       - "127.0.0.1:${WORKSPACE_SSH_PORT:-2222}:22"
 

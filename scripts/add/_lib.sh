@@ -35,10 +35,11 @@ require_container_running() {
     fi
 }
 
-# Refuse to run unless docker compose (v2) is available as a subcommand.
+# Refuse to run unless docker compose (v2) is available as a subcommand. The
+# legacy v1 'docker-compose' cannot run this repository's configuration.
 require_compose_v2() {
     docker compose version >/dev/null 2>&1 \
-        || fail "docker compose is not available in this docker CLI. See scripts/install.sh for how to fix PATH or install the plugin."
+        || fail "docker compose (v2) is not available in this docker CLI; v2 is required (the legacy v1 docker-compose cannot run this configuration). See scripts/install.sh for how to fix PATH or install the plugin."
 }
 
 # Run a quoted heredoc script inside the container. Usage:

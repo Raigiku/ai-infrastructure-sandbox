@@ -14,6 +14,23 @@ ssh -i ~/.ssh/ai_workspace -p 2223 agent@localhost
 (Values come from the root `.env` — adjust key path, port, and user to your
 configuration.)
 
+## Multiple devices
+
+The container's `authorized_keys` is exactly the file at `${SSH_KEY_PATH}.pub`
+— and it may contain **multiple** public keys, one per line. To log in from a
+second machine:
+
+```bash
+cat ~/.ssh/second-machine.pub >> ~/.ssh/ai_workspace.pub
+docker restart ai-workspace     # entrypoint re-reads the key file
+```
+
+## Stable host identity
+
+The container's SSH host keys persist in the home volume, so the host keeps
+its identity across rebuilds — clients won't see
+"REMOTE HOST IDENTIFICATION HAS CHANGED" after a container recreation.
+
 ## Claude Desktop
 
 Configure an SSH connection in Claude Desktop:

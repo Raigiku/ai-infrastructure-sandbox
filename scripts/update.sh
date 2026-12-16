@@ -8,9 +8,8 @@
 # Tools that are not installed are skipped, so this is safe to run blindly.
 # Each update is verified in a fresh login shell before it is reported [OK].
 #
-# Fully automatic updates: schedule it from the host. Example crontab entry
-# (every Monday 09:00, run 'crontab -e' on the Mac):
-#   0 9 * * 1 cd /path/to/ai-infrastructure && ./scripts/update.sh >> /tmp/ai-workspace-update.log 2>&1
+# Ollama is opt-in ('update.sh ollama'): its release tarball is ~1.6 GB, so a
+# plain 'update.sh' notes-and-skips it rather than downloading unconditionally.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=add/_lib.sh
@@ -111,7 +110,9 @@ if [[ $# -eq 0 ]]; then
     update_codex
     update_opencode
     update_ccr
-    update_ollama
+    if have_root ollama; then
+        info "ollama skipped (large download; opt in with: $0 ollama)"
+    fi
 else
     for tool in "$@"; do
         case "$tool" in

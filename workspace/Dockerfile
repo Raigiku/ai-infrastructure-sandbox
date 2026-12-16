@@ -6,14 +6,15 @@ ARG AGENT_USER=agent
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y \
-    openssh-server sudo curl git ca-certificates \
+    openssh-server curl git ca-certificates \
     && mkdir -p /run/sshd \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# The agent user deliberately has no sudo access: host-side add-on scripts
+# act as root via 'docker exec -u 0'; nothing inside the container needs it.
 RUN groupadd --gid 1001 "${AGENT_USER}" \
-    && useradd --uid 1001 --gid 1001 -m -s /bin/bash "${AGENT_USER}" \
-    && usermod -aG sudo "${AGENT_USER}"
+    && useradd --uid 1001 --gid 1001 -m -s /bin/bash "${AGENT_USER}"
 
 RUN printf '%s\n' \
     'PubkeyAuthentication yes' \
