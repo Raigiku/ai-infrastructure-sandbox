@@ -67,8 +67,7 @@ ai-infrastructure/
 ├── docs/
 │   ├── ccr.md                # the optional CCR model-routing gateway
 │   ├── ollama.md             # the optional Ollama local-model server
-│   ├── remote-access.md      # SSH, Claude Desktop, port forwarding
-│   └── migrating-from-v0.md  # upgrading from the previous version
+│   └── remote-access.md      # SSH, Claude Desktop, port forwarding
 ├── tests/
 │   └── run.sh                # self-contained script test suite (no Docker needed)
 ├── .env.example              # documented machine configuration template
@@ -103,9 +102,6 @@ ssh -i ~/.ssh/ai_workspace -p 2222 agent@localhost
 
 The container is deliberately bare: `node`, `claude`, `codex` and `opencode`
 are all absent until you add them.
-
-Upgrading from the previous version of this repository? See
-[docs/migrating-from-v0.md](docs/migrating-from-v0.md).
 
 ## Configuration
 

@@ -30,7 +30,7 @@ copy_repo() { # TAG -> $REPO
     REPO="$WORK/repo-$1"
     rm -rf "$REPO"
     mkdir -p "$REPO"
-    (cd "$ROOT_DIR" && tar -cf - --exclude=claude-code-router --exclude=.git .) | tar -xf - -C "$REPO"
+    (cd "$ROOT_DIR" && tar -cf - --exclude=.git .) | tar -xf - -C "$REPO"
     rm -f "$REPO/.env"
 }
 
