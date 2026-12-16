@@ -69,9 +69,16 @@ ai-infrastructure/
 │   ├── ollama.md             # the optional Ollama local-model server
 │   ├── remote-access.md      # SSH, Claude Desktop, port forwarding
 │   └── migrating-from-v0.md  # upgrading from the previous version
+├── tests/
+│   └── run.sh                # self-contained script test suite (no Docker needed)
 ├── .env.example              # documented machine configuration template
+├── CONTRIBUTING.md           # how to add a tool and keep the shape
 └── README.md
 ```
+
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+add-on script conventions and the test suite (`bash tests/run.sh`, also run
+by CI).
 
 ## Fresh installation
 
