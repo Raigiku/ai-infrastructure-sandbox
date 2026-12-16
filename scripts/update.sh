@@ -82,6 +82,28 @@ EOF
     ok "Claude Code Router updated"
 }
 
+update_ollama() {
+    have_root ollama || { info "ollama not installed; skipping"; return 0; }
+    info "Updating Ollama (official release; large download)..."
+    run_root <<'EOF'
+set -e
+export DEBIAN_FRONTEND=noninteractive
+case "$(uname -m)" in
+    aarch64|arm64) ARCH=arm64 ;;
+    x86_64|amd64)  ARCH=amd64 ;;
+    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+apt-get update
+apt-get install -y zstd ca-certificates
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+rm -rf /usr/lib/ollama /usr/local/lib/ollama
+curl -fsSL "https://ollama.com/download/ollama-linux-${ARCH}.tar.zst" | zstd -d | tar -x -C /usr
+EOF
+    verify_root_tool ollama
+    ok "Ollama updated"
+}
+
 if [[ $# -eq 0 ]]; then
     update_node
     update_pnpm
@@ -89,6 +111,7 @@ if [[ $# -eq 0 ]]; then
     update_codex
     update_opencode
     update_ccr
+    update_ollama
 else
     for tool in "$@"; do
         case "$tool" in
@@ -98,7 +121,8 @@ else
             codex)    update_codex ;;
             opencode) update_opencode ;;
             ccr)      update_ccr ;;
-            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode ccr)" ;;
+            ollama)   update_ollama ;;
+            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode ccr ollama)" ;;
         esac
     done
 fi

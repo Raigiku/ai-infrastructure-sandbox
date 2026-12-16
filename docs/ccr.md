@@ -60,13 +60,12 @@ is the `ANTHROPIC_AUTH_TOKEN` for `~/.claude/settings.json` (re-run
 
 ## Ollama
 
-Ollama runs natively on the host (on macOS: install and launch the Ollama
-app). From inside the workspace container, add it as a provider with:
-
-```text
-Base URL: http://host.docker.internal:11434/v1
-API key: ollama
-```
+Ollama can run either inside the workspace (`scripts/add/ollama.sh`, reached
+at `http://localhost:11434/v1` — same container) or natively on the host
+(reached at `http://host.docker.internal:11434/v1`). On a Mac the host-native
+app is much faster (GPU); in a container Ollama is CPU-only. Either way, add
+it as a CCR provider with the matching base URL and API key `ollama`. See
+[ollama.md](ollama.md).
 
 ## Persistence
 

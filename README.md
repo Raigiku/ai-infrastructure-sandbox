@@ -42,9 +42,11 @@ ai-infrastructure/
 │       ├── codex.sh          # OpenAI Codex CLI
 │       ├── opencode.sh       # OpenCode
 │       ├── ccr.sh            # optional: Claude Code Router (npm, in-container)
+│       ├── ollama.sh         # optional: Ollama local models (in-container)
 │       └── list.sh           # report which add-ons are installed
 ├── docs/
 │   ├── ccr.md                # the optional CCR model-routing gateway
+│   ├── ollama.md             # the optional Ollama local-model server
 │   ├── remote-access.md      # SSH, Claude Desktop, port forwarding
 │   └── migrating-from-v0.md  # upgrading from the previous version
 ├── .env.example              # documented machine configuration template
@@ -109,12 +111,16 @@ script verifies its tool in a fresh login shell before reporting success.
 ./scripts/add/codex.sh       # OpenAI Codex CLI (needs basics.sh)
 ./scripts/add/opencode.sh    # OpenCode
 ./scripts/add/ccr.sh         # optional: CCR model-routing gateway (npm, in-container)
+./scripts/add/ollama.sh     # optional: Ollama local models (in-container, CPU-only)
 ./scripts/add/list.sh        # see what is installed
 ```
 
-The CCR gateway is a process inside the workspace, not a separate container:
-start it with `ccr serve` (tmux recommended) after installing and after
-container restarts — see [docs/ccr.md](docs/ccr.md).
+The CCR gateway and the Ollama server are processes inside the workspace, not
+separate containers: start them with `ccr serve` / `ollama serve` (tmux
+recommended) after installing and after container restarts — see
+[docs/ccr.md](docs/ccr.md) and [docs/ollama.md](docs/ollama.md). On a Mac,
+host-native Ollama is much faster than in-container (GPU vs CPU); both modes
+are documented.
 
 After installing, log in and authenticate each agent (one-time per tool;
 logins persist in the home volume):

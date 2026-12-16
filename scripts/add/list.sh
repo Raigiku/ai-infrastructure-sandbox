@@ -40,6 +40,12 @@ else
     echo "  opencode:   NOT installed  -> scripts/add/opencode.sh"
 fi
 
+if have_root ollama; then
+    echo "  ollama:     installed (scripts/add/ollama.sh)"
+else
+    echo "  ollama:     NOT installed  -> scripts/add/ollama.sh"
+fi
+
 if have_agent ccr; then
     echo "  ccr:       installed (scripts/add/ccr.sh)"
 else
