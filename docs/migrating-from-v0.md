@@ -41,7 +41,15 @@ names), so both can run side by side. The only conflict is the SSH port:
 
 - A v0 `.env` is not compatible with v1 (different variable names). The
   installer generates a fresh one; remove or rename the old file first.
-- CCR from v0 keeps working unchanged: `scripts/add/ccr.sh` reuses the
-  existing `ccr/.env`, the upstream clone, and the CCR data volume. Rebuilding
-  the workspace container drops its network attachment — re-run `ccr.sh`
-  afterwards.
+- v0 ran CCR as a separate Docker container built from an upstream clone.
+  v1 installs CCR *inside the workspace* as an npm package
+  (`scripts/add/ccr.sh`). The v0 CCR container can keep serving the old
+  workspace; when you retire it, note that its provider configuration lives in
+  the old `claude-code-router_ccr-data` volume and is not migrated — configure
+  providers once in the new in-container CCR UI. Cleanup when ready:
+
+  ```bash
+  docker rm -f claude-code-router-ccr-1
+  docker volume rm claude-code-router_ccr-data
+  rm -rf claude-code-router/        # the upstream clone
+  ```

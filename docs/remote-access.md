@@ -25,10 +25,9 @@ Configure an SSH connection in Claude Desktop:
 | User | `AGENT_USER` (default `agent`) |
 | Identity file | `SSH_KEY_PATH` (default `~/.ssh/ai_workspace`) |
 
-If you use the optional CCR gateway (see [ccr.md](ccr.md)), set the gateway
-URL to the HTTPS OrbStack hostname
-`https://ccr.claude-code-router.orb.local` — Claude Desktop's remote engine
-requires HTTPS for non-loopback gateway addresses.
+If you use the optional in-container CCR gateway (see [ccr.md](ccr.md)), set
+the gateway URL to `http://localhost:3456` — the remote engine runs inside the
+workspace, so the gateway is loopback from its point of view.
 
 ## Port forwarding
 

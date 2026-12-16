@@ -1,55 +1,67 @@
 # Optional: Claude Code Router (CCR)
 
-CCR is a model-routing gateway for Claude Code. It is an optional add-on —
-nothing CCR-related happens in the base setup unless you run:
+CCR is a model-routing gateway for Claude Code. It is an optional add-on that
+installs **inside the workspace container** as an npm package — no second
+container, no Docker networking. Claude Code reaches the gateway at
+`http://localhost:3456` because both run in the same container.
+
+## Install
 
 ```bash
 ./scripts/add/ccr.sh YOUR_CCR_CLIENT_API_KEY
 ```
 
-The script:
+The script requires Node (`scripts/add/basics.sh`), installs
+`@musistudio/claude-code-router` as an npm global into the persistent home
+volume, verifies the `ccr` command, and writes `~/.claude/settings.json`
+inside the workspace:
 
-1. Clones the upstream CCR repository (musistudio/claude-code-router) into
-   `claude-code-router/` if missing (gitignored, never committed).
-2. Generates a fresh CCR web token in `ccr/.env` if missing.
-3. Builds and starts the CCR container.
-4. Attaches the workspace container to the CCR Docker network (idempotent;
-   re-run after any workspace container recreation, which drops the
-   attachment).
-5. Writes `~/.claude/settings.json` inside the workspace so Claude Code
-   routes through the gateway:
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://localhost:3456",
+    "ANTHROPIC_AUTH_TOKEN": "YOUR_CCR_CLIENT_API_KEY",
+    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
+  }
+}
+```
 
-   ```json
-   {
-     "env": {
-       "ANTHROPIC_BASE_URL": "http://ccr:8080",
-       "ANTHROPIC_AUTH_TOKEN": "YOUR_CCR_CLIENT_API_KEY",
-       "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
-     }
-   }
-   ```
+An existing `settings.json` with a different configuration is never
+overwritten — the script tells you to edit it manually instead. Without an
+argument the auth token is a placeholder to replace once you have a client
+key (see below).
 
-   An existing `settings.json` with a different configuration is never
-   overwritten — the script tells you to edit it manually instead.
+## Running the gateway
 
-## Web interface
+The gateway is a **process**, not a container — it runs while a process keeps
+it alive:
 
-`ccr.sh` generates the right URL for the host:
+```bash
+ssh -i ~/.ssh/ai_workspace -p 2222 agent@localhost
+tmux            # optional but recommended: survives SSH disconnects
+ccr serve
+```
 
-- **macOS + OrbStack** (the default target):
-  `https://ccr.claude-code-router.orb.local` — OrbStack's built-in HTTPS
-  hostname, which Claude Desktop's remote engine requires.
-- **Any other Docker host**: `http://localhost:3458` (override with
-  `CCR_HOST_PORT` in `ccr/.env`).
+After a workspace container restart, start it again the same way.
 
-Configure providers in the CCR web interface. CCR's web authentication token
-is in `ccr/.env`; the client API key comes from CCR's configuration. Never
-commit either.
+## Management UI
+
+With the gateway running, forward the UI port to the host in another
+terminal:
+
+```bash
+./scripts/preview.sh 3458
+```
+
+Then open `http://localhost:3458` on the host. Configure a provider and its
+credentials there, and create a CCR client API key under **API Keys** — that
+is the `ANTHROPIC_AUTH_TOKEN` for `~/.claude/settings.json` (re-run
+`scripts/add/ccr.sh YOUR_KEY` to update it, or edit the file directly).
 
 ## Ollama
 
 Ollama runs natively on the host (on macOS: install and launch the Ollama
-app). Add it through CCR with:
+app). From inside the workspace container, add it as a provider with:
 
 ```text
 Base URL: http://host.docker.internal:11434/v1
@@ -58,8 +70,9 @@ API key: ollama
 
 ## Persistence
 
-- CCR's data volume (`claude-code-router_ccr-data`) persists across
-  recreation.
-- The workspace's `settings.json` lives in the persistent home volume.
-- The network attachment does **not** survive workspace recreation — re-run
-  `ccr.sh` after rebuilding the workspace container.
+- CCR's config, provider credentials, and client keys live under
+  `~/.claude-code-router/` in the persistent home volume — they survive
+  container rebuilds.
+- The installed `ccr` binary persists like any npm global.
+- The **running gateway process** does not survive restarts — start it again
+  with `ccr serve`.

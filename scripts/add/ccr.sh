@@ -1,86 +1,43 @@
 #!/usr/bin/env bash
-# Add-on (optional): Claude Code Router (CCR) gateway + Claude Code wiring.
+# Add-on (optional): Claude Code Router (CCR) inside the workspace container.
 #
-# Starts the CCR container, attaches the workspace to its Docker network, and
-# writes ~/.claude/settings.json inside the workspace so Claude Code routes
-# through the gateway. Nothing CCR-related happens unless this script is run.
+# Installs CCR as an npm global (same pattern as the other tools) and wires
+# Claude Code to route through it. The gateway runs in the same container as
+# Claude Code, so it is reached at http://localhost:3456 — no second container,
+# no Docker networking.
 #
 # Usage: ./scripts/add/ccr.sh [CCR_CLIENT_API_KEY]
-# Without an argument the settings file gets a placeholder to replace.
 #
-# Note: recreating the workspace container drops its network attachment, so
-# re-run this script after any workspace rebuild.
+# The gateway is a process, not a container: start it with 'ccr serve'
+# (ideally in tmux) after installing and after each workspace restart.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=_lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
-CCR_DIR="$ROOT_DIR/claude-code-router"
-CCR_ENV_FILE="$ROOT_DIR/ccr/.env"
-CCR_NETWORK="claude-code-router_default"
-
 require_container_running
-require_compose_v2
 
-for cmd in git openssl; do
-    command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is missing. Install the required tools first."
-done
-
-# 1. CCR upstream source (cloned separately; excluded from this repository)
-if [[ -d "$CCR_DIR/.git" ]]; then
-    info "CCR source repository already present"
-elif [[ -e "$CCR_DIR" ]]; then
-    fail "$CCR_DIR exists but is not a Git repository."
-else
-    info "Cloning CCR upstream repository..."
-    git clone https://github.com/musistudio/claude-code-router.git "$CCR_DIR"
+if ! have_root node; then
+    fail "Node.js is missing. Run scripts/add/basics.sh first."
 fi
 
-# 2. Machine-specific CCR environment. Defaults assume macOS + OrbStack (the
-# reference setup), where OrbStack's built-in HTTPS hostname is used; on any
-# other Docker host the gateway is reached on localhost.
-if [[ -f "$CCR_ENV_FILE" ]]; then
-    info "Existing CCR .env preserved"
+if have_agent ccr; then
+    info "Claude Code Router already installed"
 else
-    CCR_HOST_PORT="${CCR_HOST_PORT:-3458}"
-    if [[ "$(uname -s)" == "Darwin" ]]; then
-        CCR_PUBLIC_BASE_URL="https://ccr.claude-code-router.orb.local"
-    else
-        CCR_PUBLIC_BASE_URL="http://localhost:${CCR_HOST_PORT}"
-    fi
-    CCR_TOKEN="$(openssl rand -hex 32)"
-    cat > "$CCR_ENV_FILE" <<ENV
-CCR_HOST_PORT=$CCR_HOST_PORT
-CCR_WEB_AUTH_TOKEN=$CCR_TOKEN
-CCR_PUBLIC_BASE_URL=$CCR_PUBLIC_BASE_URL
-CCR_WEB_ALLOWED_ORIGINS=$CCR_PUBLIC_BASE_URL
-ENV
-    chmod 600 "$CCR_ENV_FILE"
-    ok "Fresh CCR web token generated (gateway URL: $CCR_PUBLIC_BASE_URL)"
-    unset CCR_TOKEN CCR_PUBLIC_BASE_URL
+    info "Installing Claude Code Router (npm global, as agent)..."
+    run_agent <<'EOF'
+npm install -g @musistudio/claude-code-router
+EOF
+    ok "Claude Code Router installed"
 fi
 
-# 3. Build and start CCR. CCR configuration reaches compose through the
-# exported environment rather than --env-file, for the same portability
-# reasons as scripts/install.sh.
-info "Building and starting CCR..."
-set -a
-# shellcheck disable=SC1090
-source "$CCR_ENV_FILE"
-set +a
-docker compose -f "$ROOT_DIR/ccr/compose.yaml" up -d --build
-ok "CCR started"
+ensure_path 'export PATH="$HOME/.npm-global/bin:$PATH"'
+ok "PATH configured for login shells"
 
-# 4. Attach the workspace to the CCR network (idempotent)
-CONNECTED="$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$CCR_NETWORK" 2>/dev/null || true)"
-if [[ "$CONNECTED" == *"$CONTAINER_NAME"* ]]; then
-    info "Workspace already attached to the CCR network"
-else
-    docker network connect "$CCR_NETWORK" "$CONTAINER_NAME"
-    ok "Workspace attached to the CCR network"
-fi
+verify_agent_tool ccr
 
-# 5. Wire Claude Code to the gateway
+# Wire Claude Code to the in-container gateway. Never clobber existing
+# settings; without an argument a placeholder token is written.
 CCR_CLIENT_KEY="${1:-REPLACE_WITH_CCR_CLIENT_API_KEY}"
 run_agent "$CCR_CLIENT_KEY" <<'EOF'
 KEY="$1"
@@ -97,7 +54,7 @@ fi
 cat > "$SETTINGS" <<JSON
 {
   "env": {
-    "ANTHROPIC_BASE_URL": "http://ccr:8080",
+    "ANTHROPIC_BASE_URL": "http://localhost:3456",
     "ANTHROPIC_AUTH_TOKEN": "$KEY",
     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
   }
@@ -107,14 +64,17 @@ echo "[OK] Claude Code settings written to $SETTINGS"
 EOF
 
 echo
-CCR_URL="$(sed -n 's/^CCR_PUBLIC_BASE_URL=//p' "$CCR_ENV_FILE")"
-echo "CCR web interface:"
-echo "  ${CCR_URL:-https://ccr.claude-code-router.orb.local}"
+echo "CCR is a process inside the workspace, not a separate container."
+echo "Start the gateway (ideally in tmux so it survives disconnects):"
+echo "  ccr serve"
 echo
-echo "CCR web authentication token: $CCR_ENV_FILE"
+echo "Management UI - forward port 3458 to the host in another terminal:"
+echo "  ./scripts/preview.sh 3458"
+echo
+echo "Then open http://localhost:3458, configure a provider, and create a"
+echo "client API key under 'API Keys'."
 if [[ "$CCR_CLIENT_KEY" == "REPLACE_WITH_CCR_CLIENT_API_KEY" ]]; then
-    echo "No client API key was given. Replace REPLACE_WITH_CCR_CLIENT_API_KEY in"
-    echo "~/.claude/settings.json inside the workspace, then re-run this script"
-    echo "with the key to update it:"
+    echo "Replace REPLACE_WITH_CCR_CLIENT_API_KEY in ~/.claude/settings.json"
+    echo "inside the workspace with that client key, or re-run:"
     echo "  scripts/add/ccr.sh YOUR_CCR_CLIENT_API_KEY"
 fi

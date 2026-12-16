@@ -72,12 +72,23 @@ EOF
     ok "OpenCode updated"
 }
 
+update_ccr() {
+    have_agent ccr || { info "ccr not installed; skipping"; return 0; }
+    info "Updating Claude Code Router (npm)..."
+    run_agent <<'EOF'
+npm install -g @musistudio/claude-code-router@latest
+EOF
+    verify_agent_tool ccr
+    ok "Claude Code Router updated"
+}
+
 if [[ $# -eq 0 ]]; then
     update_node
     update_pnpm
     update_claude
     update_codex
     update_opencode
+    update_ccr
 else
     for tool in "$@"; do
         case "$tool" in
@@ -86,7 +97,8 @@ else
             claude)   update_claude ;;
             codex)    update_codex ;;
             opencode) update_opencode ;;
-            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode)" ;;
+            ccr)      update_ccr ;;
+            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode ccr)" ;;
         esac
     done
 fi

@@ -40,9 +40,15 @@ else
     echo "  opencode:   NOT installed  -> scripts/add/opencode.sh"
 fi
 
+if have_agent ccr; then
+    echo "  ccr:       installed (scripts/add/ccr.sh)"
+else
+    echo "  ccr:       NOT installed  -> scripts/add/ccr.sh"
+fi
+
 if docker exec -u "$AGENT_USER" -e HOME="$AGENT_HOME" "$CONTAINER_NAME" \
         grep -q 'ANTHROPIC_BASE_URL' "$AGENT_HOME/.claude/settings.json" 2>/dev/null; then
-    echo "  ccr:        wired (scripts/add/ccr.sh)"
+    echo "  claude routing: gateway (settings.json)"
 else
-    echo "  ccr:        NOT wired      -> scripts/add/ccr.sh"
+    echo "  claude routing: direct"
 fi

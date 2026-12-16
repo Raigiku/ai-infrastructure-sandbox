@@ -41,20 +41,15 @@ ai-infrastructure/
 │       ├── claude.sh         # Claude Code
 │       ├── codex.sh          # OpenAI Codex CLI
 │       ├── opencode.sh       # OpenCode
-│       ├── ccr.sh            # optional: Claude Code Router gateway + wiring
+│       ├── ccr.sh            # optional: Claude Code Router (npm, in-container)
 │       └── list.sh           # report which add-ons are installed
-├── ccr/                      # CCR compose config (used only by add/ccr.sh)
 ├── docs/
-│   ├── ccr.md                # the optional CCR gateway
+│   ├── ccr.md                # the optional CCR model-routing gateway
 │   ├── remote-access.md      # SSH, Claude Desktop, port forwarding
 │   └── migrating-from-v0.md  # upgrading from the previous version
 ├── .env.example              # documented machine configuration template
 └── README.md
 ```
-
-The upstream CCR repository is cloned separately into
-`ai-infrastructure/claude-code-router/` by `scripts/add/ccr.sh` and is excluded
-from this repository's Git history.
 
 ## Fresh installation
 
@@ -113,9 +108,13 @@ script verifies its tool in a fresh login shell before reporting success.
 ./scripts/add/claude.sh      # Claude Code
 ./scripts/add/codex.sh       # OpenAI Codex CLI (needs basics.sh)
 ./scripts/add/opencode.sh    # OpenCode
-./scripts/add/ccr.sh         # optional: CCR gateway + Claude Code wiring
+./scripts/add/ccr.sh         # optional: CCR model-routing gateway (npm, in-container)
 ./scripts/add/list.sh        # see what is installed
 ```
+
+The CCR gateway is a process inside the workspace, not a separate container:
+start it with `ccr serve` (tmux recommended) after installing and after
+container restarts — see [docs/ccr.md](docs/ccr.md).
 
 After installing, log in and authenticate each agent (one-time per tool;
 logins persist in the home volume):
