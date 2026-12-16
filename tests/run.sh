@@ -519,6 +519,62 @@ grep -q previous-key "$ETC/ssh_host_ed25519_key" \
     || failed "volume keys not restored"
 
 ########################################################################
+section "download sources (safety allowlist)"
+########################################################################
+# Every URL an add-on script downloads from must be the vendor's official
+# channel. New sources are added here deliberately, with justification.
+ALLOWED_DOMAINS="deb.nodesource.com claude.ai opencode.ai ollama.com"
+ALLOWED_NPM="pnpm @openai/ @musistudio/"
+
+BAD_URLS=0
+while IFS= read -r url; do
+    host="${url#https://}"
+    host="${host%%/*}"
+    found=false
+    for d in $ALLOWED_DOMAINS; do
+        [[ "$host" == "$d" ]] && found=true
+    done
+    if [[ "$found" != true ]]; then
+        echo "  OFF-LIST URL: $url"
+        BAD_URLS=$((BAD_URLS+1))
+    fi
+done < <(grep -rhoE 'https://[a-zA-Z0-9.-]+' "$ROOT_DIR"/scripts --include='*.sh' | sort -u)
+[[ "$BAD_URLS" -eq 0 ]] && pass "all https downloads from official domains" || failed "off-allowlist download URL"
+
+# Any non-TLS http:// in scripts must be loopback/internal only.
+BAD_HTTP=0
+while IFS= read -r url; do
+    host="${url#http://}"
+    host="${host%%/*}"
+    case "$host" in
+        localhost|127.0.0.1|host.docker.internal|ccr) ;;
+        *) echo "  PLAIN-HTTP URL: $url"; BAD_HTTP=$((BAD_HTTP+1)) ;;
+    esac
+done < <(grep -rhoE 'http://[a-zA-Z0-9.-]+' "$ROOT_DIR"/scripts --include='*.sh' | sort -u)
+[[ "$BAD_HTTP" -eq 0 ]] && pass "no plain-http downloads (loopback/internal only)" || failed "plain-http download"
+
+# Every curl invocation must fail on HTTP errors and verify TLS (-fsSL).
+if grep -rn "curl " "$ROOT_DIR"/scripts --include='*.sh' | grep -v -- "-fsSL" | grep -q .; then
+    failed "a curl invocation lacks -fsSL"
+else
+    pass "all curl invocations use -fsSL"
+fi
+
+# Every npm global install must be an allowlisted vendor scope.
+BAD_NPM=0
+while IFS= read -r spec; do
+    found=false
+    for p in $ALLOWED_NPM; do
+        [[ "$spec" == "$p"* ]] && found=true
+    done
+    if [[ "$found" != true ]]; then
+        echo "  OFF-LIST NPM PACKAGE: $spec"
+        BAD_NPM=$((BAD_NPM+1))
+    fi
+done < <(grep -rhoE 'npm install -g [^ ]+' "$ROOT_DIR"/scripts --include='*.sh' | sed 's/npm install -g //' | sort -u)
+[[ "$BAD_NPM" -eq 0 ]] && pass "all npm packages from official vendor scopes" || failed "off-allowlist npm package"
+
+########################################################################
 section "preview.sh usage guard"
 ########################################################################
 OUT="$(bash "$ROOT_DIR/scripts/preview.sh" 2>&1)" || true

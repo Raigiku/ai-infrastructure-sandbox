@@ -147,6 +147,26 @@ recommended) after installing and after container restarts — see
 host-native Ollama is much faster than in-container (GPU vs CPU); both modes
 are documented.
 
+### Download sources
+
+Every add-on script downloads only from the vendor's official channel, over
+HTTPS, with `curl -fsSL` (fail on error, verify TLS):
+
+| Tool | Source |
+|---|---|
+| Node.js | `deb.nodesource.com` (NodeSource, the official Node apt distribution) |
+| Claude Code | `claude.ai` (Anthropic's installer) |
+| Codex CLI | npm `@openai/codex` (OpenAI's scope) |
+| OpenCode | `opencode.ai` (the project's installer) |
+| CCR | npm `@musistudio/claude-code-router` (the project's scope) |
+| Ollama | `ollama.com/download` (the project's documented downloads) |
+| pnpm | npm `pnpm` (official scope) |
+
+The test suite enforces this as an allowlist: a script that fetches from
+anywhere else fails CI. Plain `http://` appears only for loopback/internal
+addresses, never for downloads. Note that npm reads the agent's `~/.npmrc`;
+a mirror configured there is the machine owner's own choice.
+
 After installing, log in and authenticate each agent (one-time per tool;
 logins persist in the home volume):
 

@@ -33,6 +33,13 @@ Copy `scripts/add/codex.sh` as your template and keep the shape:
 Processes (like `ccr serve`, `ollama serve`) are documented as processes:
 no daemons or init systems in the base container.
 
+**Download sources are an allowlist.** Scripts must fetch tools only from
+the vendor's official channel over HTTPS (`curl -fsSL` or an official npm
+scope). `tests/run.sh` enforces this — adding a new source means adding it
+to the allowlist in the test *and* being able to point at the vendor's own
+docs for that URL. No mirrors, no plain HTTP, no `curl | bash` from
+anywhere that isn't the vendor's domain.
+
 ## Testing
 
 `bash tests/run.sh` is self-contained (docker is stubbed; no network) — run
