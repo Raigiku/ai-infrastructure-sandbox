@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Forward a workspace container port to the local machine over SSH.
+# Usage: ./scripts/preview.sh <container-port>
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,10 +13,11 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 PORT="${1:-}"
-SSH_USER="agent"
+SSH_USER="${AGENT_USER:-agent}"
 SSH_HOST="localhost"
 SSH_PORT="${WORKSPACE_SSH_PORT:-2222}"
-SSH_KEY="${HOME}/.ssh/claude_orbstack"
+SSH_KEY="${SSH_KEY_PATH:-$HOME/.ssh/ai_workspace}"
+CONTAINER_NAME="${WORKSPACE_CONTAINER_NAME:-ai-workspace}"
 
 if [[ ! "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
   echo "Usage: $0 <container-port>"
@@ -27,13 +30,13 @@ if [[ ! -f "$SSH_KEY" ]]; then
   exit 1
 fi
 
-if ! docker inspect -f '{{.State.Running}}' claude-workspace 2>/dev/null | grep -q true; then
-  echo "Error: claude-workspace is not running."
+if ! docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q true; then
+  echo "Error: $CONTAINER_NAME is not running."
   exit 1
 fi
 
 echo
-echo "Claude Workspace — Preview"
+echo "AI Workspace — Preview"
 echo
 echo "Container port: $PORT"
 echo "Local URL:      http://localhost:$PORT"

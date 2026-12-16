@@ -1,146 +1,146 @@
 #!/usr/bin/env bash
+# Fresh installer: creates a clean workspace container from this repository.
+#
+# Works on any machine with a Docker engine (macOS/OrbStack recommended, but
+# Linux and other hosts are supported). Machine-specific settings live in .env,
+# generated with defaults on first run and preserved afterwards.
+#
+# The installer only runs on a fresh setup: it refuses to replace existing
+# containers or data volumes.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORKSPACE_DIR="$HOME/Documents/ai-workspace"
-SSH_KEY="$HOME/.ssh/claude_orbstack"
-CCR_DIR="$ROOT_DIR/claude-code-router"
+ENV_FILE="$ROOT_DIR/.env"
 
 ok()   { echo "[OK] $1"; }
 info() { echo "[INFO] $1"; }
 fail() { echo "[FAIL] $1"; exit 1; }
 
-echo "AI Infrastructure - Fresh Mac Installer"
-echo "========================================"
+echo "AI Infrastructure - Fresh Installer"
+echo "=================================="
 
-# Platform checks
-[[ "$(uname -s)" == "Darwin" ]] || fail "This installer requires macOS."
-[[ "$(uname -m)" == "arm64" ]] || fail "This installer expects Apple Silicon."
-
-for cmd in docker git ssh-keygen openssl; do
+# Required host tools
+for cmd in docker ssh-keygen; do
     command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is missing. Install the required tools first."
 done
 
-docker info >/dev/null 2>&1 || fail "Docker is unavailable. Start OrbStack and try again."
-ok "macOS, Apple Silicon, tools and Docker verified"
+docker info >/dev/null 2>&1 || fail "Docker engine is unavailable. Start it and try again."
+ok "Docker engine reachable"
 
-# Never replace an existing workspace container
-if docker ps -a --format '{{.Names}}' | grep -qx 'claude-workspace'; then
-    fail "claude-workspace already exists. This installer only runs on a fresh setup."
+# Compose v2 must be available as a docker CLI subcommand. It is missing when a
+# non-bundled docker client (e.g. a Homebrew one) shadows OrbStack's.
+if ! docker compose version >/dev/null 2>&1; then
+    fail "docker compose is not available in this docker CLI. If you use OrbStack, make sure OrbStack's docker comes first in PATH (check 'which -a docker'), or install the Compose plugin into ~/.docker/cli-plugins/docker-compose."
+fi
+ok "docker compose (v2) available"
+
+# Portability notes: warnings only, any Docker host is supported
+if [[ "$(uname -s)" != "Darwin" ]]; then
+    info "Not running on macOS. Continuing; any Docker host works."
+fi
+if [[ "$(uname -m)" != "arm64" && "$(uname -m)" != "aarch64" ]]; then
+    info "Non-ARM architecture ($(uname -m)); the ubuntu:24.04 base image supports it."
 fi
 
-if docker ps -a --format '{{.Names}}' | grep -qx 'claude-code-router-ccr-1'; then
-    fail "CCR container already exists. Refusing to replace it."
+# Machine-specific environment: generate on first run, preserve afterwards
+if [[ ! -f "$ENV_FILE" ]]; then
+    info "Generating a new .env with defaults..."
+    cat > "$ENV_FILE" <<ENV
+AI_WORKSPACE_DIR=$HOME/Documents/ai-workspace
+SSH_KEY_PATH=$HOME/.ssh/ai_workspace
+WORKSPACE_SSH_PORT=2222
+WORKSPACE_CONTAINER_NAME=ai-workspace
+WORKSPACE_VOLUME_NAME=ai_workspace_home
+AGENT_USER=agent
+NODE_MAJOR_VERSION=22
+ENV
+    chmod 600 "$ENV_FILE"
+    ok "Workspace environment created: $ENV_FILE (edit it to customize this machine)"
+else
+    info "Existing .env preserved"
 fi
 
-for volume in claude_agent_data claude-code-router_ccr-data; do
-    if docker volume inspect "$volume" >/dev/null 2>&1; then
-        fail "Docker volume $volume already exists. Refusing to reuse existing data."
-    fi
-done
+set -a
+# Values were written fully resolved by this installer or by hand from
+# .env.example.
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+set +a
+
+: "${AI_WORKSPACE_DIR:?Set AI_WORKSPACE_DIR in .env}"
+: "${SSH_KEY_PATH:?Set SSH_KEY_PATH in .env}"
+: "${WORKSPACE_SSH_PORT:?Set WORKSPACE_SSH_PORT in .env}"
+: "${WORKSPACE_CONTAINER_NAME:?Set WORKSPACE_CONTAINER_NAME in .env}"
+: "${WORKSPACE_VOLUME_NAME:?Set WORKSPACE_VOLUME_NAME in .env}"
+: "${AGENT_USER:?Set AGENT_USER in .env}"
+
+# Never replace existing resources
+if docker ps -a --format '{{.Names}}' | grep -qx "$WORKSPACE_CONTAINER_NAME"; then
+    fail "Container $WORKSPACE_CONTAINER_NAME already exists. This installer only runs on a fresh setup."
+fi
+
+if docker volume inspect "$WORKSPACE_VOLUME_NAME" >/dev/null 2>&1; then
+    fail "Docker volume $WORKSPACE_VOLUME_NAME already exists. Refusing to reuse existing data."
+fi
+
+if docker ps --format '{{.Ports}}' | grep -q ":${WORKSPACE_SSH_PORT}->"; then
+    fail "Port ${WORKSPACE_SSH_PORT} is already used by a running container. Set a different WORKSPACE_SSH_PORT in .env."
+fi
 
 # Required project files
-[[ -f "$ROOT_DIR/workspace/Dockerfile" ]] || fail "Workspace Dockerfile missing"
-[[ -f "$ROOT_DIR/workspace/compose.yaml" ]] || fail "Workspace Compose file missing"
-[[ -f "$ROOT_DIR/workspace/entrypoint.sh" ]] || fail "Workspace entrypoint missing"
-[[ -f "$ROOT_DIR/ccr/compose.yaml" ]] || fail "CCR Compose file missing"
-[[ -f "$ROOT_DIR/ccr/.env.example" ]] || fail "CCR environment template missing"
+for project_file in workspace/Dockerfile workspace/compose.yaml workspace/entrypoint.sh .env.example; do
+    [[ -f "$ROOT_DIR/$project_file" ]] || fail "Required file missing: $project_file"
+done
+ok "Project files present"
 
 # SSH key
 mkdir -p "$HOME/.ssh"
 chmod 700 "$HOME/.ssh"
 
-if [[ -e "$SSH_KEY" && ! -f "$SSH_KEY" ]]; then
-    fail "SSH private-key path exists but is not a regular file."
+if [[ -e "$SSH_KEY_PATH" && ! -f "$SSH_KEY_PATH" ]]; then
+    fail "SSH private-key path exists but is not a regular file: $SSH_KEY_PATH"
 fi
 
-if [[ -e "$SSH_KEY.pub" && ! -f "$SSH_KEY.pub" ]]; then
-    fail "SSH public-key path exists but is not a regular file."
+if [[ -e "${SSH_KEY_PATH}.pub" && ! -f "${SSH_KEY_PATH}.pub" ]]; then
+    fail "SSH public-key path exists but is not a regular file: ${SSH_KEY_PATH}.pub"
 fi
 
-if [[ -f "$SSH_KEY" && ! -f "$SSH_KEY.pub" ]]; then
-    ssh-keygen -y -f "$SSH_KEY" > "$SSH_KEY.pub"
-elif [[ ! -f "$SSH_KEY" && -f "$SSH_KEY.pub" ]]; then
+if [[ -f "$SSH_KEY_PATH" && ! -f "${SSH_KEY_PATH}.pub" ]]; then
+    ssh-keygen -y -f "$SSH_KEY_PATH" > "${SSH_KEY_PATH}.pub"
+elif [[ ! -f "$SSH_KEY_PATH" && -f "${SSH_KEY_PATH}.pub" ]]; then
     fail "Public key exists without its private key. Refusing to overwrite it."
-elif [[ ! -f "$SSH_KEY" && ! -f "$SSH_KEY.pub" ]]; then
+elif [[ ! -f "$SSH_KEY_PATH" && ! -f "${SSH_KEY_PATH}.pub" ]]; then
     info "Generating a new SSH key..."
-    ssh-keygen -t ed25519 -a 64 -f "$SSH_KEY" -N "" -C "claude-workspace"
+    ssh-keygen -t ed25519 -a 64 -f "$SSH_KEY_PATH" -N "" -C "ai-workspace"
 fi
 
-chmod 600 "$SSH_KEY"
-chmod 644 "$SSH_KEY.pub"
-ok "SSH key ready"
+chmod 600 "$SSH_KEY_PATH"
+chmod 644 "${SSH_KEY_PATH}.pub"
+ok "SSH key ready: $SSH_KEY_PATH"
 
 # Workspace directory
-mkdir -p "$WORKSPACE_DIR"
-ok "Workspace directory ready: $WORKSPACE_DIR"
+mkdir -p "$AI_WORKSPACE_DIR"
+ok "Workspace directory ready: $AI_WORKSPACE_DIR"
 
-# Machine-specific workspace environment
-if [[ ! -f "$ROOT_DIR/.env" ]]; then
-    cat > "$ROOT_DIR/.env" <<ENV
-AI_WORKSPACE_DIR=$WORKSPACE_DIR
-SSH_AUTHORIZED_KEYS_FILE=$SSH_KEY.pub
-WORKSPACE_SSH_PORT=2222
-ENV
-    chmod 600 "$ROOT_DIR/.env"
-    ok "Workspace environment created"
-else
-    grep -Fxq "AI_WORKSPACE_DIR=$WORKSPACE_DIR" "$ROOT_DIR/.env" \
-        || fail "Existing .env has a different workspace directory."
-    grep -Fxq "SSH_AUTHORIZED_KEYS_FILE=$SSH_KEY.pub" "$ROOT_DIR/.env" \
-        || fail "Existing .env has a different SSH public-key path."
-    info "Existing root .env verified and preserved"
-fi
-
-# Machine-specific CCR environment
-if [[ ! -f "$ROOT_DIR/ccr/.env" ]]; then
-    TOKEN="$(openssl rand -hex 32)"
-    cat > "$ROOT_DIR/ccr/.env" <<ENV
-CCR_WEB_AUTH_TOKEN=$TOKEN
-CCR_PUBLIC_BASE_URL=https://ccr.claude-code-router.orb.local
-CCR_WEB_ALLOWED_ORIGINS=https://ccr.claude-code-router.orb.local
-ENV
-    chmod 600 "$ROOT_DIR/ccr/.env"
-    unset TOKEN
-    ok "Fresh CCR web token generated"
-else
-    info "Existing CCR .env preserved"
-fi
-
-# CCR source
-if [[ ! -d "$CCR_DIR/.git" ]]; then
-    [[ ! -e "$CCR_DIR" ]] || fail "$CCR_DIR exists but is not a Git repository."
-    info "Cloning CCR upstream repository..."
-    git clone https://github.com/musistudio/claude-code-router.git "$CCR_DIR"
-else
-    info "CCR Git checkout already exists; leaving it unchanged"
-fi
-
-# Deploy CCR first, which creates its Docker network
-info "Building and starting CCR..."
+# Deploy the clean workspace container. Machine configuration reaches compose
+# through the exported environment (sourced from .env above) rather than
+# --env-file, which not every Docker/Compose version accepts.
+info "Building and starting the workspace container..."
 docker compose \
-    --env-file "$ROOT_DIR/ccr/.env" \
-    -f "$ROOT_DIR/ccr/compose.yaml" \
-    up -d --build
-
-ok "CCR deployment started"
-
-# Deploy workspace
-info "Building and starting workspace..."
-docker compose \
-    --env-file "$ROOT_DIR/.env" \
     -f "$ROOT_DIR/workspace/compose.yaml" \
     up -d --build
-
-ok "Workspace deployment started"
+ok "Workspace container started"
 
 echo
-echo "Installation commands completed."
+echo "Installation complete."
 echo
 echo "Workspace SSH:"
-echo "  ssh -i $SSH_KEY -p 2222 agent@localhost"
+echo "  ssh -i $SSH_KEY_PATH -p $WORKSPACE_SSH_PORT $AGENT_USER@localhost"
 echo
-echo "CCR web interface:"
-echo "  https://ccr.claude-code-router.orb.local"
-echo
-echo "Next: configure your providers in CCR and connect Claude Desktop."
+echo "Add tools with the add-on scripts (any combination, idempotent):"
+echo "  scripts/add/basics.sh     # Node.js + pnpm"
+echo "  scripts/add/claude.sh     # Claude Code"
+echo "  scripts/add/codex.sh      # OpenAI Codex CLI (needs basics.sh)"
+echo "  scripts/add/opencode.sh   # OpenCode"
+echo "  scripts/add/ccr.sh        # optional CCR gateway + Claude Code wiring"
+echo "  scripts/add/list.sh       # show what is installed"

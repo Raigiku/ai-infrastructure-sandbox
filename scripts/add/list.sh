@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Report which add-ons are installed in the workspace container.
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+require_container_running
+
+echo "Add-ons in container '$CONTAINER_NAME':"
+echo
+
+if have_root node; then
+    echo "  node:       installed (scripts/add/basics.sh)"
+else
+    echo "  node:       NOT installed  -> scripts/add/basics.sh"
+fi
+
+if have_agent pnpm; then
+    echo "  pnpm:       installed (scripts/add/basics.sh)"
+else
+    echo "  pnpm:       NOT installed  -> scripts/add/basics.sh"
+fi
+
+if have_agent claude; then
+    echo "  claude:     installed (scripts/add/claude.sh)"
+else
+    echo "  claude:     NOT installed  -> scripts/add/claude.sh"
+fi
+
+if have_agent codex; then
+    echo "  codex:      installed (scripts/add/codex.sh)"
+else
+    echo "  codex:      NOT installed  -> scripts/add/codex.sh"
+fi
+
+if have_agent opencode; then
+    echo "  opencode:   installed (scripts/add/opencode.sh)"
+else
+    echo "  opencode:   NOT installed  -> scripts/add/opencode.sh"
+fi
+
+if docker exec -u "$AGENT_USER" -e HOME="$AGENT_HOME" "$CONTAINER_NAME" \
+        grep -q 'ANTHROPIC_BASE_URL' "$AGENT_HOME/.claude/settings.json" 2>/dev/null; then
+    echo "  ccr:        wired (scripts/add/ccr.sh)"
+else
+    echo "  ccr:        NOT wired      -> scripts/add/ccr.sh"
+fi

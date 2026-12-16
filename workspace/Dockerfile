@@ -1,5 +1,8 @@
 FROM ubuntu:24.04
 
+# The clean base: Ubuntu + sshd + git/curl only. Everything else is an
+# add-on script (scripts/add/*.sh) applied to the running container.
+ARG AGENT_USER=agent
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y \
@@ -8,31 +11,16 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get update \
-    && apt-get install -y nodejs \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN groupadd --gid 1001 agent \
-    && useradd --uid 1001 --gid 1001 -m -s /bin/bash agent \
-    && mkdir -p /home/agent/.ssh /home/agent/.claude \
-    && chown -R agent:agent /home/agent \
-    && usermod -aG sudo agent
+RUN groupadd --gid 1001 "${AGENT_USER}" \
+    && useradd --uid 1001 --gid 1001 -m -s /bin/bash "${AGENT_USER}" \
+    && usermod -aG sudo "${AGENT_USER}"
 
 RUN printf '%s\n' \
     'PubkeyAuthentication yes' \
     'PasswordAuthentication no' \
     'PermitRootLogin no' \
-    'AllowUsers agent' \
+    "AllowUsers ${AGENT_USER}" \
     >> /etc/ssh/sshd_config
-
-ARG CLAUDE_CODE_VERSION=2.1.332
-ENV PATH="/home/agent/.local/bin:${PATH}"
-
-USER agent
-RUN curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_CODE_VERSION}"
-USER root
 
 COPY entrypoint.sh /usr/local/bin/workspace-entrypoint
 

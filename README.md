@@ -1,262 +1,218 @@
 # AI Infrastructure
 
-Portable AI development infrastructure for macOS and Apple Silicon.
+Portable AI development infrastructure: one clean container plus opt-in add-on scripts.
 
-This repository contains the configuration and scripts needed to create a fresh AI development environment on a Mac.
+The repository creates a fresh, minimal Ubuntu workspace container on any
+machine with Docker. Tools — Claude Code, Codex, OpenCode, model-routing
+gateways, anything else — are added afterwards with one idempotent script per
+tool. Any combination can be installed side by side in the same container.
+
+The setup is **Docker-agnostic with macOS + OrbStack as the default target**:
+every script runs on any Docker engine, and anything host-specific (SSH key,
+ports, resource names, gateway URLs) lives in `.env` files rather than in the
+scripts.
 
 ## Architecture
 
-The environment consists of:
-
-- **OrbStack** — Docker runtime on macOS.
-- **Claude Code Router (CCR)** — model routing and provider management.
-- **Ubuntu SSH workspace** — isolated development environment.
-- **Claude Code** — coding agent inside the workspace.
-- **Ollama** — local Mac application providing access to Ollama models.
-- **OpenCode Go** — additional model provider.
-
-Project files are kept separately in:
-
-```text
-~/Documents/ai-workspace
-```
+- **Docker host** — any machine with a Docker engine. Defaults and docs assume
+  macOS with OrbStack; Linux and other hosts work unchanged.
+- **Workspace container** — Ubuntu 24.04 with sshd, git and curl only. No
+  agents, no runtimes baked in.
+- **Home volume** — the agent user's `/home/agent` persists on a named Docker
+  volume, so tools installed by add-on scripts, their configs and their logins
+  survive container restarts and rebuilds.
+- **Project files** — kept on the host, bind-mounted at `/workspace`.
 
 ## Repository structure
 
 ```text
 ai-infrastructure/
-├── ccr/
-│   ├── compose.yaml
-│   └── .env.example
 ├── workspace/
-│   ├── Dockerfile
-│   ├── entrypoint.sh
+│   ├── Dockerfile            # clean base: Ubuntu + sshd + git/curl
+│   ├── entrypoint.sh         # authorized_keys from secret + sshd
 │   └── compose.yaml
 ├── scripts/
-│   ├── bootstrap.sh
-│   └── install.sh
-├── setup/
+│   ├── install.sh            # create the clean container (fresh installs only)
+│   ├── update.sh             # update installed tools to latest + verify
+│   ├── preview.sh            # SSH port-forward a container port to the host
+│   └── add/
+│       ├── _lib.sh           # shared helpers (sourced by all add scripts)
+│       ├── basics.sh         # Node.js + pnpm
+│       ├── claude.sh         # Claude Code
+│       ├── codex.sh          # OpenAI Codex CLI
+│       ├── opencode.sh       # OpenCode
+│       ├── ccr.sh            # optional: Claude Code Router gateway + wiring
+│       └── list.sh           # report which add-ons are installed
+├── ccr/                      # CCR compose config (used only by add/ccr.sh)
 ├── docs/
-├── .env.example
-├── .gitignore
+│   ├── ccr.md                # the optional CCR gateway
+│   ├── remote-access.md      # SSH, Claude Desktop, port forwarding
+│   └── migrating-from-v0.md  # upgrading from the previous version
+├── .env.example              # documented machine configuration template
 └── README.md
 ```
 
-The upstream CCR repository is cloned separately into:
+The upstream CCR repository is cloned separately into
+`ai-infrastructure/claude-code-router/` by `scripts/add/ccr.sh` and is excluded
+from this repository's Git history.
 
-```text
-ai-infrastructure/claude-code-router/
-```
+## Fresh installation
 
-It is excluded from this repository's Git history.
-
-## Fresh Mac installation
-
-### 1. Prepare macOS
-
-Requirements:
-
-- Apple Silicon Mac.
-- macOS.
-- OrbStack.
-- Git.
-- SSH utilities and OpenSSL.
-
-Install OrbStack and launch it. Confirm Docker is available:
+Requirements: a Docker engine (on macOS: OrbStack), git, and SSH utilities.
 
 ```bash
-docker info
-docker context use orbstack
-```
-
-### 2. Obtain this repository
-
-Place the `ai-infrastructure` repository in:
-
-```text
-~/ai-infrastructure
-```
-
-The repository currently has no remote configured. Transfer or obtain the repository separately before running the installer.
-
-### 3. Run the installer
-
-From the repository directory:
-
-```bash
-cd ~/ai-infrastructure
-chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-The installer:
+The installer checks Docker and Compose availability (failing fast with fix
+instructions if the Compose plugin is missing), refuses to replace existing
+containers or data volumes, generates `.env` with defaults on first run
+(preserving an existing one), generates an SSH key if needed, and builds and
+starts the clean workspace container.
 
-1. Checks macOS, Apple Silicon and Docker.
-2. Refuses to reuse existing workspace or CCR containers and data volumes.
-3. Generates an SSH key if one does not already exist.
-4. Creates `~/Documents/ai-workspace`.
-5. Creates machine-specific environment files.
-6. Generates a fresh CCR web authentication token.
-7. Clones the upstream CCR repository.
-8. Builds and starts CCR.
-9. Builds and starts the Ubuntu workspace.
-
-The installation creates fresh Claude and CCR data. It does not migrate previous sessions or CCR configuration.
-
-### 4. Verify the installation
-
-Check containers:
+Verify:
 
 ```bash
 docker ps
+ssh -i ~/.ssh/ai_workspace -p 2222 agent@localhost
 ```
 
-Check the workspace SSH connection:
+The container is deliberately bare: `node`, `claude`, `codex` and `opencode`
+are all absent until you add them.
+
+Upgrading from the previous version of this repository? See
+[docs/migrating-from-v0.md](docs/migrating-from-v0.md).
+
+## Configuration
+
+All machine-specific settings live in the root `.env`, generated by
+`scripts/install.sh` and documented in `.env.example`:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AI_WORKSPACE_DIR` | `~/Documents/ai-workspace` | Host directory mounted at `/workspace` |
+| `SSH_KEY_PATH` | `~/.ssh/ai_workspace` | SSH key pair; the `.pub` becomes the container's `authorized_keys` |
+| `WORKSPACE_SSH_PORT` | `2222` | Host port for SSH |
+| `WORKSPACE_CONTAINER_NAME` | `ai-workspace` | Container name |
+| `WORKSPACE_VOLUME_NAME` | `ai_workspace_home` | Persistent home volume name |
+| `AGENT_USER` | `agent` | In-container user |
+| `NODE_MAJOR_VERSION` | `22` | Node version used by `basics.sh` |
+
+Edit `.env` before running `install.sh` to customize, or afterwards and
+recreate the container. Values must be fully resolved (no `${HOME}`
+expansion). Never commit the real `.env`.
+
+## Add tools with add-on scripts
+
+Each script is idempotent — safe to re-run any time — and installs into the
+*running* container. Add-ons are composable: run any combination. Every
+script verifies its tool in a fresh login shell before reporting success.
 
 ```bash
-ssh -i ~/.ssh/claude_orbstack -p 2222 agent@localhost
+./scripts/add/basics.sh      # Node.js + pnpm
+./scripts/add/claude.sh      # Claude Code
+./scripts/add/codex.sh       # OpenAI Codex CLI (needs basics.sh)
+./scripts/add/opencode.sh    # OpenCode
+./scripts/add/ccr.sh         # optional: CCR gateway + Claude Code wiring
+./scripts/add/list.sh        # see what is installed
 ```
 
-Inside the workspace:
+After installing, log in and authenticate each agent (one-time per tool;
+logins persist in the home volume):
 
 ```bash
-cd /workspace
-claude --version
-curl http://ccr:8080/health
+ssh -i ~/.ssh/ai_workspace -p 2222 agent@localhost
+claude     # or codex / opencode
 ```
 
-The CCR health endpoint should respond successfully.
+### Persistence semantics
 
-## Configure CCR providers
-
-Open the CCR web interface:
-
-```text
-https://ccr.claude-code-router.orb.local
-```
-
-Use the CCR web authentication token stored in:
-
-```text
-ccr/.env
-```
-
-Configure providers through the CCR interface.
-
-### OpenCode Go
-
-Add the OpenCode Go provider and its API credentials through CCR.
-
-Do not store API keys in Git-tracked files.
-
-### Ollama
-
-Install and launch the native Ollama application on macOS.
-
-For CCR running inside Docker, use:
-
-```text
-Base URL: http://host.docker.internal:11434/v1
-API key: ollama
-```
-
-Add the desired Ollama model IDs through CCR.
-
-Ollama remains native on macOS; it is not part of the Docker stack.
-
-## Connect Claude Code
-
-CCR's web authentication token and its client API key are separate credentials.
-
-Obtain the CCR client API key from CCR's configuration.
-
-Inside the workspace, configure Claude Code to use:
-
-```json
-{
-  "env": {
-    "ANTHROPIC_BASE_URL": "http://ccr:8080",
-    "ANTHROPIC_AUTH_TOKEN": "YOUR_CCR_CLIENT_API_KEY",
-    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
-  }
-}
-```
-
-Replace the placeholder locally. Never commit the real key.
-
-Run Claude Code from:
-
-```bash
-cd /workspace
-claude
-```
-
-## Claude Desktop remote connection
-
-Configure an SSH connection in Claude Desktop:
-
-| Setting | Value |
-|---|---|
-| Host | `localhost` |
-| Port | `2222` |
-| User | `agent` |
-| Identity file | `~/.ssh/claude_orbstack` |
-
-For the gateway URL, use:
-
-```text
-https://ccr.claude-code-router.orb.local
-```
-
-The HTTPS OrbStack hostname is important because Claude Desktop's remote engine requires HTTPS for non-loopback gateway addresses.
+- Tools installed **under the agent home** (`claude`, `codex`, `opencode`,
+  `pnpm`, npm globals) live in the home volume and survive container rebuilds.
+- Tools installed via **apt** (Node.js) live in the container and are lost on
+  a rebuild. Re-running the script detects this and reinstalls only what is
+  missing; everything else is detected and skipped.
 
 ## Maintenance
 
-Check configuration without changing running resources:
+Update every installed tool to its latest release (absent tools are skipped,
+each update is verified afterwards):
 
 ```bash
-./scripts/bootstrap.sh
+./scripts/update.sh               # everything installed
+./scripts/update.sh codex claude  # only the named tools
+```
+
+To make updates fully automatic, schedule it from the host. Add to the
+crontab (`crontab -e`) — every Monday 09:00:
+
+```
+0 9 * * 1 cd /path/to/ai-infrastructure && ./scripts/update.sh >> /tmp/ai-workspace-update.log 2>&1
+```
+
+Notes:
+- Run updates while no agent session is mid-task inside the container.
+- Node updates stay within the `NODE_MAJOR_VERSION` configured in `.env`; to
+  move to a new major version, change it there and re-run
+  `scripts/add/basics.sh`.
+
+Validate configuration without changing anything:
+
+```bash
+set -a; source .env; set +a
+docker compose -f workspace/compose.yaml config --quiet
 ```
 
 Build the workspace image without starting or replacing containers:
 
 ```bash
-./scripts/bootstrap.sh --build
+set -a; source .env; set +a
+docker compose -f workspace/compose.yaml build
 ```
 
-CCR can be managed separately:
+Recreate the workspace container after a Dockerfile change, then re-run the
+add-on scripts that install apt-level tools (typically just `basics.sh`):
 
 ```bash
-docker compose \
-  --env-file ccr/.env \
-  -f ccr/compose.yaml \
-  ps
+set -a; source .env; set +a
+docker compose -f workspace/compose.yaml up -d --build
 ```
 
-Workspace:
+Forward a container port to the host over SSH:
 
 ```bash
-docker compose \
-  --env-file .env \
-  -f workspace/compose.yaml \
-  ps
+./scripts/preview.sh 3000
 ```
+
+See also [docs/ccr.md](docs/ccr.md) for the optional CCR gateway and
+[docs/remote-access.md](docs/remote-access.md) for SSH, Claude Desktop, and
+port forwarding.
 
 ## Security and data
 
-- Never commit `.env` files, API keys, SSH private keys or authentication tokens.
-- Keep local environment files protected with restrictive permissions.
-- Keep the SSH private key on the Mac; only the public key is supplied to the workspace.
-- Do not delete persistent Docker volumes during upgrades or routine maintenance.
-- The fresh installation procedure deliberately refuses to reuse existing named data volumes.
-- Keep project files in `~/Documents/ai-workspace`, outside the infrastructure repository.
+- Never commit `.env` files, API keys, SSH private keys or authentication
+  tokens.
+- Keep local environment files protected with restrictive permissions
+  (the installer creates `.env` with `chmod 600`).
+- Keep the SSH private key on the host; only the public key reaches the
+  container.
+- Do not delete persistent Docker volumes during upgrades or routine
+  maintenance.
+- The fresh installation procedure deliberately refuses to reuse existing
+  named containers or data volumes.
+- Existing working environments must never be replaced without explicit
+  approval.
 
 ## Design principles
 
-- One repository for infrastructure configuration.
+- Docker-agnostic setup with macOS + OrbStack as the default target; every
+  host-specific value lives in `.env` files, never in scripts.
+- One repository for infrastructure configuration, portable between users'
+  machines via a single `.env`.
+- The base image stays minimal; everything else is an explicit add-on.
+- One idempotent script per tool; add-ons compose freely.
+- Scripts verify their work: a tool is only reported installed when it is
+  reachable in a fresh login shell.
 - Fresh installation rather than session or configuration migration.
-- Separate upstream CCR source from our own configuration.
-- Ollama runs natively on macOS.
 - Secrets remain local and untracked.
 - Installation scripts check for existing resources before making changes.
-- Existing working environments must never be replaced without explicit approval.
