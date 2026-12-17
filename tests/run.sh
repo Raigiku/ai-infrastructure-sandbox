@@ -369,6 +369,79 @@ grep -q "Run scripts/add/basics.sh first" "$ROOT_DIR/scripts/add/ccr.sh" \
     && pass "ccr enforces node prerequisite" || failed "ccr node prereq"
 
 ########################################################################
+section "add/glab.sh"
+########################################################################
+copy_repo glab
+make_home glab
+make_shims
+make_stub_docker glab "$AGENT_HOME" "$SHIMS"
+rm -f "$SHIMS/tar" "$SHIMS/rm"
+
+mkdir -p "$WORK/glab-release/bin"
+printf '#!/bin/sh\necho "glab 1.2.3"\n' > "$WORK/glab-release/bin/glab"
+tar -czf "$SHIMS/glab.tar.gz" -C "$WORK/glab-release" bin/glab
+# The add-on runs on Ubuntu. Provide its checksum command on macOS test hosts.
+if ! command -v sha256sum >/dev/null 2>&1; then
+    printf '#!/bin/sh\nexec shasum -a 256 "$@"\n' > "$SHIMS/sha256sum"
+    chmod +x "$SHIMS/sha256sum"
+fi
+SUM="$(PATH="$SHIMS:$PATH" sha256sum "$SHIMS/glab.tar.gz")"
+printf '%s  glab_1.2.3_linux_arm64.tar.gz\n%s  glab_1.2.3_linux_amd64.tar.gz\n' \
+    "${SUM%% *}" "${SUM%% *}" > "$SHIMS/checksums.txt"
+
+cat > "$SHIMS/uname" <<'SHIM'
+#!/bin/sh
+echo "${STUB_GLAB_ARCH:-aarch64}"
+SHIM
+cat > "$SHIMS/curl" <<'SHIM'
+#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        https://*) url="$1" ;;
+        -o) shift; output="$1" ;;
+    esac
+    shift
+done
+echo "[shim curl] $url"
+case "$url" in
+    */permalink/latest/downloads/checksums.txt)
+        cp "$STUB_SHIMS/checksums.txt" "$output"
+        ;;
+    */v1.2.3/downloads/glab_1.2.3_linux_*.tar.gz)
+        if [ "${STUB_GLAB_CORRUPT:-0}" = 1 ]; then
+            echo corrupt > "$output"
+        else
+            cp "$STUB_SHIMS/glab.tar.gz" "$output"
+        fi
+        ;;
+    *) exit 1 ;;
+esac
+SHIM
+chmod +x "$SHIMS/uname" "$SHIMS/curl"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/glab.sh'" 2>&1)" || true
+expect_in "glab downloads the official ARM64 archive" "/v1.2.3/downloads/glab_1.2.3_linux_arm64.tar.gz" "$OUT"
+expect_in "glab validates the published SHA-256 checksum" "glab_1.2.3_linux_arm64.tar.gz: OK" "$OUT"
+expect_in "glab verifies the binary before reporting success" "GitLab CLI ready" "$OUT"
+expect_file "glab lives in the persistent agent bin directory" "$AGENT_HOME/.local/bin/glab"
+
+OUT="$(with_stub "bash '$REPO/scripts/add/glab.sh'" 2>&1)" || true
+expect_in "glab re-run skips the installed binary" "GitLab CLI already installed" "$OUT"
+OUT="$(with_stub "STUB_GLAB_ARCH=x86_64 bash '$REPO/scripts/update.sh' glab" 2>&1)" || true
+expect_in "glab update selects the x86-64 archive" "/v1.2.3/downloads/glab_1.2.3_linux_amd64.tar.gz" "$OUT"
+
+if OUT="$(with_stub "STUB_GLAB_CORRUPT=1 bash '$REPO/scripts/update.sh' glab" 2>&1)"; then
+    failed "glab rejects an archive with a bad checksum"
+else
+    expect_in "glab rejects an archive with a bad checksum" "FAILED" "$OUT"
+fi
+OUT="$("$AGENT_HOME/.local/bin/glab" --version 2>&1)" || true
+expect_in "glab preserves the existing binary after a failed update" "glab 1.2.3" "$OUT"
+OUT="$(with_stub "bash '$REPO/scripts/add/list.sh'" 2>&1)" || true
+expect_in "list shows the GitLab CLI" "glab:       installed" "$OUT"
+
+########################################################################
 section "add/ccr.sh settings wiring"
 ########################################################################
 copy_repo ccr
@@ -712,7 +785,7 @@ section "download sources (safety allowlist)"
 ########################################################################
 # Every URL an add-on script downloads from must be the vendor's official
 # channel. New sources are added here deliberately, with justification.
-ALLOWED_DOMAINS="deb.nodesource.com claude.ai opencode.ai ollama.com"
+ALLOWED_DOMAINS="deb.nodesource.com claude.ai opencode.ai ollama.com gitlab.com"
 ALLOWED_NPM="pnpm cloakbrowser playwright camoucat patchright @openai/ @musistudio/"
 
 BAD_URLS=0

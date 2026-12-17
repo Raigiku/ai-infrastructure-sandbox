@@ -40,6 +40,12 @@ else
     echo "  codex:      NOT installed  -> scripts/add/codex.sh"
 fi
 
+if have_agent glab; then
+    echo "  glab:       installed (scripts/add/glab.sh)"
+else
+    echo "  glab:       NOT installed  -> scripts/add/glab.sh"
+fi
+
 if have_agent opencode; then
     echo "  opencode:   installed (scripts/add/opencode.sh)"
 else

@@ -64,6 +64,7 @@ ai-infrastructure/
 │       ├── basics.sh         # Node.js + pnpm
 │       ├── claude.sh         # Claude Code
 │       ├── codex.sh          # OpenAI Codex CLI
+│       ├── glab.sh           # GitLab CLI
 │       ├── opencode.sh       # OpenCode
 │       ├── ccr.sh            # optional: Claude Code Router (npm, in-container)
 │       ├── ollama.sh         # optional: Ollama local models (in-container)
@@ -144,6 +145,7 @@ script verifies its tool in a fresh login shell before reporting success.
 ./scripts/add/basics.sh      # Node + pnpm + dev basics (tmux, ripgrep, jq, python3, build tools, neovim)
 ./scripts/add/claude.sh      # Claude Code
 ./scripts/add/codex.sh       # OpenAI Codex CLI (needs basics.sh)
+./scripts/add/glab.sh        # GitLab CLI
 ./scripts/add/opencode.sh    # OpenCode
 ./scripts/add/ccr.sh         # optional: CCR model-routing gateway (npm, in-container)
 ./scripts/add/ollama.sh      # optional: Ollama local models (in-container, CPU-only)
@@ -163,6 +165,14 @@ host-native Ollama is much faster than in-container (GPU vs CPU); both modes
 are documented.
 
 For T3 Code over SSH, see [T3 Code browser setup](docs/remote-access.md#t3-code-browser).
+
+### GitLab CLI
+
+`./scripts/add/glab.sh` installs the latest verified GitLab CLI release into
+the agent's persistent `~/.local/bin`. Run `glab auth login` after connecting
+to the workspace over SSH. For a self-managed GitLab instance, use
+`glab auth login --hostname gitlab.example.com` with your own hostname.
+See the [GitLab CLI guide](https://docs.gitlab.com/cli/).
 
 ### Browser automation
 
@@ -223,6 +233,7 @@ HTTPS, with `curl -fsSL` (fail on error, verify TLS):
 | Node.js | `deb.nodesource.com` (NodeSource, the official Node apt distribution) |
 | Claude Code | `claude.ai` (Anthropic's installer) |
 | Codex CLI | npm `@openai/codex` (OpenAI's scope) |
+| GitLab CLI | [GitLab release binaries and checksums](https://gitlab.com/gitlab-org/cli/-/releases) |
 | OpenCode | `opencode.ai` (the project's installer) |
 | CCR | npm `@musistudio/claude-code-router` (the project's scope) |
 | Ollama | `ollama.com/download` (the project's documented downloads) |
@@ -261,6 +272,7 @@ each update is verified afterwards):
 ```bash
 ./scripts/update.sh               # everything installed
 ./scripts/update.sh codex claude  # only the named tools
+./scripts/update.sh glab          # update the GitLab CLI
 ./scripts/update.sh ollama        # opt-in: ~1.6 GB download, skipped by default
 ./scripts/update.sh playwright    # update Playwright and its matching Chromium build
 ./scripts/update.sh cloakbrowser  # update the SDK and Playwright Core; rerun the add-on to check the Chromium build

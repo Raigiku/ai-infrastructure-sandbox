@@ -61,6 +61,11 @@ EOF
     ok "Codex CLI updated"
 }
 
+update_glab() {
+    have_agent glab || { info "glab not installed; skipping"; return 0; }
+    "$ROOT_DIR/scripts/add/glab.sh" --update
+}
+
 update_opencode() {
     have_agent opencode || { info "opencode not installed; skipping"; return 0; }
     info "Updating OpenCode (official installer)..."
@@ -152,6 +157,7 @@ if [[ $# -eq 0 ]]; then
     update_pnpm
     update_claude
     update_codex
+    update_glab
     update_opencode
     update_cloakbrowser
     update_playwright
@@ -168,6 +174,7 @@ else
             pnpm)         update_pnpm ;;
             claude)       update_claude ;;
             codex)        update_codex ;;
+            glab)         update_glab ;;
             opencode)     update_opencode ;;
             cloakbrowser) update_cloakbrowser ;;
             playwright)   update_playwright ;;
@@ -175,7 +182,7 @@ else
             patchright)   update_patchright ;;
             ccr)          update_ccr ;;
             ollama)       update_ollama ;;
-            *) fail "Unknown tool: $tool (expected: node pnpm claude codex opencode cloakbrowser playwright camoucat patchright ccr ollama)" ;;
+            *) fail "Unknown tool: $tool (expected: node pnpm claude codex glab opencode cloakbrowser playwright camoucat patchright ccr ollama)" ;;
         esac
     done
 fi
